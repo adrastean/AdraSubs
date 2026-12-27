@@ -21,20 +21,20 @@ struct KaraokeEditor: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                if let url = model.videoURL {
-                    AudioTimeline(model: model, line: $line, url: url, karaoke: $track)
-                }
-                if track.parts.indices.contains(selected) {
-                    HStack {
-                        Text("Hece \(selected + 1) / \(track.parts.count)").font(.headline)
-                        Spacer()
-                        Text(SubtitleLine.timestamp(line.end - line.start)).monospacedDigit()
+                    if let url = model.videoURL {
+                        AudioTimeline(model: model, line: $line, url: url, karaoke: $track)
                     }
-                    syllableStrip
-                    controls
-                } else {
-                    Text("Önce satıra metin ekleyin.")
-                }
+                    if track.parts.indices.contains(selected) {
+                        HStack {
+                            Text("Hece \(selected + 1) / \(track.parts.count)").font(.headline)
+                            Spacer()
+                            Text(SubtitleLine.timestamp(line.end - line.start)).monospacedDigit()
+                        }
+                        syllableStrip
+                        controls
+                    } else {
+                        Text("Önce satıra metin ekleyin.")
+                    }
                 }
                 .padding()
             }

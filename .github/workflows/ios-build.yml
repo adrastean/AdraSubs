@@ -99,8 +99,26 @@ jobs:
           rm -rf build/Payload build/SubForge-unsigned.ipa
           mkdir -p build/Payload
           cp -R build/DerivedData/Build/Products/Release-iphoneos/SubForge.app build/Payload/
-          diff -qr ios/Fonts build/Payload/SubForge.app/Fonts
-          (cd build && zip -r -y SubForge-unsigned.ipa Payload)
+          python3 - <<'PY'
+          import pathlib, unicodedata, zipfile
+          def normalized(name):
+              return unicodedata.normalize('NFC', name)
+          root = pathlib.Path('ios/Fonts')
+          ipa = 'build/SubForge-unsigned.ipa'
+          with zipfile.ZipFile(ipa, 'w', zipfile.ZIP_DEFLATED) as archive:
+              for item in pathlib.Path('build/Payload').rglob('*'):
+                  archive.write(item, normalized(str(item.relative_to('build'))))
+          with zipfile.ZipFile(ipa) as archive:
+              entries = {normalized(name): name for name in archive.namelist()}
+              files = [file for file in root.rglob('*') if file.is_file()]
+              if len(files) < 269:
+                  raise SystemExit('Missing font sources')
+              for file in files:
+                  path = normalized('Payload/SubForge.app/Fonts/' + str(file.relative_to(root)))
+                  if path not in entries or archive.read(entries[path]) != file.read_bytes():
+                      print(f'::error::Missing or different font {path}')
+                      raise SystemExit(1)
+          PY
           ls -lh build/SubForge-unsigned.ipa
 
       - uses: actions/upload-artifact@v4
