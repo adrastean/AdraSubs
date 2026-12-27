@@ -165,13 +165,13 @@ struct DownloadView: View {
                         }.monospacedDigit()
                         if !status.error.isEmpty { Text(status.error).foregroundStyle(.red) }
                         if status.state == "finished" {
-                            let files = status.files.filter { ["mp4", "mov", "m4v"].contains(($0 as NSString).pathExtension.lowercased()) }
-                            if files.isEmpty { Text(ui("MP4, MOV veya M4V bulunamadı.", "No MP4, MOV or M4V found.")) }
+                            let files = status.files.filter { ["mp4", "mov", "m4v", "mkv"].contains(($0 as NSString).pathExtension.lowercased()) }
+                            if files.isEmpty { Text(ui("Video bulunamadı.", "No video found.")) }
                             ForEach(files, id: \.self) { file in
                                 Button {
                                     open(folder.appendingPathComponent("media").appendingPathComponent(file))
                                     dismiss()
-                                } label: { Label(file, systemImage: "play.circle") }
+                                } label: { Label(file, systemImage: file.lowercased().hasSuffix(".mkv") ? "arrow.triangle.2.circlepath" : "play.circle") }
                             }
                         }
                     }

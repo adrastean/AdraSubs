@@ -17,6 +17,22 @@ targets:
       - path: Generated
         excludes: ["*.h", "*.modulemap"]
     dependencies:
+      - framework: Frameworks/ffmpegkit.xcframework
+        embed: true
+      - framework: Frameworks/libavcodec.xcframework
+        embed: true
+      - framework: Frameworks/libavdevice.xcframework
+        embed: true
+      - framework: Frameworks/libavfilter.xcframework
+        embed: true
+      - framework: Frameworks/libavformat.xcframework
+        embed: true
+      - framework: Frameworks/libavutil.xcframework
+        embed: true
+      - framework: Frameworks/libswresample.xcframework
+        embed: true
+      - framework: Frameworks/libswscale.xcframework
+        embed: true
       - framework: Frameworks/SubForgeCoreFFI.xcframework
         embed: false
       - framework: Frameworks/LibAss.xcframework
@@ -44,10 +60,11 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         IPHONEOS_DEPLOYMENT_TARGET: "16.0"
         ARCHS: arm64
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         SWIFT_INCLUDE_PATHS: "$(inherited) $(BUILT_PRODUCTS_DIR)/include $(BUILT_PRODUCTS_DIR)/include/LibAss"
-        OTHER_LDFLAGS: "$(inherited) -lc++ -lz -liconv"
+        OTHER_LDFLAGS: "$(inherited) -lc++ -lz -liconv -lbz2 -llzma"
         ENABLE_BITCODE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGNING_ALLOWED: NO

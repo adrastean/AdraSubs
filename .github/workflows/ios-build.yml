@@ -83,6 +83,9 @@ jobs:
       - name: Rust, UniFFI ve XCFramework derle
         run: bash scripts/build-rust-ios.sh
 
+      - name: FFmpegKit iOS
+        run: bash scripts/build-ffmpeg-ios.sh
+
       - name: Xcode projesini üret
         run: cd ios && xcodegen generate
 
@@ -114,6 +117,7 @@ jobs:
           import plistlib, pathlib
           app = pathlib.Path("build/Payload/AdraSubs.app")
           info = plistlib.loads((app / "Info.plist").read_bytes())
+          assert (app / "Frameworks/ffmpegkit.framework/ffmpegkit").is_file()
           assert info["CFBundleDisplayName"] == "AdraSubs"
           assert "audio" in info["UIBackgroundModes"]
           assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"] == "AppIcon"
