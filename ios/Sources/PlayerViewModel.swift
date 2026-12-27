@@ -63,7 +63,7 @@ final class PlayerViewModel: ObservableObject {
                                                     withIntermediateDirectories: true)
             try Data(script.utf8).write(to: recoveryURL, options: .atomic)
         } catch {
-            statusMessage = "Otomatik kayıt başarısız • \(error.localizedDescription)"
+            statusMessage = ui("Otomatik kayıt başarısız • \(error.localizedDescription)", "Autosave failed • \(error.localizedDescription)")
         }
     }
 
@@ -83,7 +83,7 @@ final class PlayerViewModel: ObservableObject {
             resetHistory()
             subtitleURL = nil
             savedScript = ""
-            statusMessage = "Otomatik kayıt kurtarıldı • Farklı Kaydet ile kaydedin"
+            statusMessage = ui("Otomatik kayıt kurtarıldı • Farklı Kaydet ile kaydedin")
         } catch { editError = error.localizedDescription }
     }
 
@@ -93,7 +93,7 @@ final class PlayerViewModel: ObservableObject {
         subtitleURL = nil
         savedScript = template
         autosave()
-        statusMessage = "Yeni altyazı"
+        statusMessage = ui("Yeni altyazı")
     }
 
     private func resetHistory() {
@@ -106,7 +106,7 @@ final class PlayerViewModel: ObservableObject {
         subtitleURL = url
         savedScript = script
         autosave()
-        statusMessage = "Kaydedildi • \(url.lastPathComponent)"
+        statusMessage = ui("Kaydedildi • \(url.lastPathComponent)", "Saved • \(url.lastPathComponent)")
     }
 
     func save() {
@@ -121,7 +121,7 @@ final class PlayerViewModel: ObservableObject {
             do {
                 let original = try String(contentsOf: destination, encoding: .utf8)
                 guard original == savedScript else {
-                    editError = "Dosya dışarıda değiştirildi. Farklı Kaydet ile bir kopya oluşturun."
+                    editError = ui("Dosya dışarıda değiştirildi. Farklı Kaydet ile bir kopya oluşturun.")
                     return
                 }
                 try Data(script.utf8).write(to: destination, options: .atomic)
@@ -129,7 +129,7 @@ final class PlayerViewModel: ObservableObject {
             } catch { writeError = error }
         }
         if let error = writeError ?? coordinationError {
-            editError = "Kaydedilemedi • \(error.localizedDescription)"
+            editError = ui("Kaydedilemedi • \(error.localizedDescription)", "Save failed • \(error.localizedDescription)")
         }
     }
     @Published private var undoStack: [SubtitleDocument] = []
@@ -170,7 +170,7 @@ final class PlayerViewModel: ObservableObject {
         guard install(previous) else { return }
         undoStack.removeLast()
         redoStack.append(current)
-        statusMessage = "İşlem geri alındı"
+        statusMessage = ui("İşlem geri alındı")
     }
 
     func redo() {
@@ -179,7 +179,7 @@ final class PlayerViewModel: ObservableObject {
         guard install(next) else { return }
         redoStack.removeLast()
         undoStack.append(current)
-        statusMessage = "İşlem yinelendi"
+        statusMessage = ui("İşlem yinelendi")
     }
 
     var playhead: Int64 { currentTimeMs / 10 * 10 }
@@ -193,13 +193,13 @@ final class PlayerViewModel: ObservableObject {
     func addLine() {
         pause()
         draft = document.newLine(at: playhead)
-        if draft == nil { editError = "Bu dosyanın Events biçimi düzenlenemiyor." }
+        if draft == nil { editError = ui("Bu dosyanın Events biçimi düzenlenemiyor.") }
     }
 
     func apply(_ replacements: [SubtitleLine], removing next: SubtitleLine? = nil) {
         guard let draft else { return }
         guard replacements.allSatisfy(\.isValid) else {
-            editError = "Bitiş başlangıçtan sonra olmalı."
+            editError = ui("Bitiş başlangıçtan sonra olmalı.")
             return
         }
         let script = document.scriptReplacing(draft, with: replacements, alsoRemoving: next)
@@ -208,7 +208,7 @@ final class PlayerViewModel: ObservableObject {
 
     func shiftAll(by delta: Int64, selection: Set<Int> = []) {
         guard let script = document.shifted(by: delta, selection: selection) else {
-            editError = "Kaydırma, bir satırı geçerli zaman aralığının dışına taşıyor."
+            editError = ui("Kaydırma, bir satırı geçerli zaman aralığının dışına taşıyor.")
             return
         }
         commitEdit(script)
@@ -227,12 +227,12 @@ final class PlayerViewModel: ObservableObject {
             redoStack.removeAll()
         }
         if keepingDraft { schedulePreview() } else { self.draft = nil }
-        statusMessage = "Düzenleme uygulandı"
+        statusMessage = ui("Düzenleme uygulandı")
     }
 
     private func install(_ updated: SubtitleDocument) -> Bool {
         guard renderer?.loadScript(updated.script) == true else {
-            editError = "Altyazı okunamadı."
+            editError = ui("Altyazı okunamadı.")
             return false
         }
         document = updated
@@ -251,7 +251,7 @@ final class PlayerViewModel: ObservableObject {
     @Published private(set) var durationMs: Int64 = 15_000
     @Published private(set) var currentTimeMs: Int64 = 0
     @Published private(set) var subtitleImage: CGImage?
-    @Published var statusMessage = "Örnek altyazı"
+    @Published var statusMessage = ui("Örnek altyazı")
 
     private let renderer = LibAssRenderer(frameWidth: 1280, frameHeight: 720)
     private var timer: Timer?
@@ -302,7 +302,7 @@ final class PlayerViewModel: ObservableObject {
             }
         }
         guard renderer?.loadScript(LibAssRenderer.sampleASS) == true else {
-            statusMessage = "libass başlatılamadı."
+            statusMessage = ui("libass başlatılamadı.")
             return
         }
         render()
@@ -419,7 +419,7 @@ final class PlayerViewModel: ObservableObject {
         resetHistory()
         subtitleURL = nil
         savedScript = ""
-        statusMessage = "\(document.lines.count) satır çıkarıldı"
+        statusMessage = ui("\(document.lines.count) satır çıkarıldı", "\(document.lines.count) lines extracted")
         autosave()
     }
 
@@ -427,7 +427,7 @@ final class PlayerViewModel: ObservableObject {
 
     func loadVideo(url: URL, temporary: Bool = false) {
         videoLoad?.cancel()
-        statusMessage = "Video yükleniyor…"
+        statusMessage = ui("Video yükleniyor…")
         videoLoad = Task { [weak self] in
             let scoped = url.startAccessingSecurityScopedResource()
             var keepAccess = false
@@ -467,11 +467,11 @@ final class PlayerViewModel: ObservableObject {
                 self.durationMs = max(1, Int64((duration * 1000).rounded()))
                 self.currentTimeMs = 0
                 self.hasVideo = true
-                self.statusMessage = "Video yüklendi • \(url.lastPathComponent)"
+                self.statusMessage = ui("Video yüklendi • \(url.lastPathComponent)", "Video loaded • \(url.lastPathComponent)")
                 self.render()
             } catch {
                 if !Task.isCancelled {
-                    self?.editError = "Video açılamadı • \(error.localizedDescription)"
+                    self?.editError = ui("Video açılamadı • \(error.localizedDescription)", "Could not open video • \(error.localizedDescription)")
                 }
             }
         }
@@ -491,10 +491,10 @@ final class PlayerViewModel: ObservableObject {
             subtitleURL = isSRT ? nil : url
             savedScript = isSRT ? "" : content
             autosave()
-            statusMessage = "Altyazı yüklendi • \(url.lastPathComponent)"
+            statusMessage = ui("Altyazı yüklendi • \(url.lastPathComponent)", "Subtitles loaded • \(url.lastPathComponent)")
             return true
         } catch {
-            editError = "Altyazı açılamadı • \(error.localizedDescription)"
+            editError = ui("Altyazı açılamadı • \(error.localizedDescription)", "Could not open subtitles • \(error.localizedDescription)")
             return false
         }
     }

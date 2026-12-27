@@ -21,9 +21,9 @@ struct TimingEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Kapsam") {
+                Section(ui("Kapsam")) {
                     if !selection.isEmpty {
-                        Toggle("Yalnız seçili satırlar", isOn: $useSelection)
+                        Toggle(ui("Yalnız seçili satırlar"), isOn: $useSelection)
                     }
                     ForEach(Set(model.document.lines.map(\.style)).sorted(), id: \.self) { name in
                         Toggle(name, isOn: Binding(
@@ -34,29 +34,29 @@ struct TimingEditor: View {
                         ))
                     }
                 }
-                Section("Giriş ve çıkış payı") {
-                    milliseconds("Başlangıcı erkene al", $processor.leadIn)
-                    milliseconds("Bitişi uzat", $processor.leadOut)
+                Section(ui("Giriş ve çıkış payı")) {
+                    milliseconds(ui("Başlangıcı erkene al"), $processor.leadIn)
+                    milliseconds(ui("Bitişi uzat"), $processor.leadOut)
                 }
-                Section("Komşu satırlar") {
-                    milliseconds("Boşluk sınırı", $processor.gap)
-                    milliseconds("Çakışma sınırı", $processor.overlap)
-                    Text("İlk satırın payı %\(processor.bias)")
+                Section(ui("Komşu satırlar")) {
+                    milliseconds(ui("Boşluk sınırı"), $processor.gap)
+                    milliseconds(ui("Çakışma sınırı"), $processor.overlap)
+                    Text(ui("İlk satırın payı %\(processor.bias)", "First line share \(processor.bias)%"))
                     Slider(value: Binding(get: { Double(processor.bias) },
                                           set: { processor.bias = Int64($0) }), in: 0...100, step: 5)
                 }
                 if let url = model.videoURL {
-                    Section("Anahtar karelere hizala") {
-                        Toggle("Videoyu tara", isOn: $readFrames)
+                    Section(ui("Anahtar karelere hizala")) {
+                        Toggle(ui("Videoyu tara"), isOn: $readFrames)
                         if readFrames {
-                            if frameError { Text("Anahtar kareler okunamadı.") }
+                            if frameError { Text(ui("Anahtar kareler okunamadı.")) }
                             else if processor.keyframes.isEmpty { ProgressView() }
                             else {
-                                Text("\(processor.keyframes.count) anahtar kare")
-                                milliseconds("Başlangıç · önce", $processor.startBefore)
-                                milliseconds("Başlangıç · sonra", $processor.startAfter)
-                                milliseconds("Bitiş · önce", $processor.endBefore)
-                                milliseconds("Bitiş · sonra", $processor.endAfter)
+                                Text(ui("\(processor.keyframes.count) anahtar kare", "\(processor.keyframes.count) keyframes"))
+                                milliseconds(ui("Başlangıç · önce"), $processor.startBefore)
+                                milliseconds(ui("Başlangıç · sonra"), $processor.startAfter)
+                                milliseconds(ui("Bitiş · önce"), $processor.endBefore)
+                                milliseconds(ui("Bitiş · sonra"), $processor.endAfter)
                             }
                         }
                     }
@@ -75,14 +75,14 @@ struct TimingEditor: View {
                     }
                 }
             }
-            .navigationTitle("Zamanlama düzelt")
+            .navigationTitle(ui("Zamanlama düzelt"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("İptal") { dismiss() }
+                    Button(ui("İptal")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Uygula") {
+                    Button(ui("Uygula")) {
                         let script = processor.process(model.document, selection: useSelection ? selection : [], styles: styles)
                         model.commitEdit(script)
                         dismiss()

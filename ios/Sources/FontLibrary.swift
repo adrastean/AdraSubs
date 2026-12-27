@@ -57,10 +57,10 @@ struct FontBrowser: View {
 
     var body: some View {
         List {
-            Picker("Koleksiyon", selection: $category) {
-                Text("Tümü").tag("Tümü")
+            Picker(ui("Koleksiyon"), selection: $category) {
+                Text(ui("Tümü")).tag("Tümü")
                 ForEach(FontLibrary.categories.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending },
-                        id: \.self) { Text($0).tag($0) }
+                        id: \.self) { Text(ui($0)).tag($0) }
             }
             if !message.isEmpty { Text(message).font(.caption) }
             let names = FontLibrary.categories[category]?.sorted() ?? families
@@ -72,7 +72,7 @@ struct FontBrowser: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(name).font(.caption).foregroundStyle(.secondary)
-                            Text("İlk ışık · Şehir").font(.custom(UIFont.fontNames(forFamilyName: name).first ?? name, size: 21))
+                            Text(ui("İlk ışık · Şehir")).font(.custom(UIFont.fontNames(forFamilyName: name).first ?? name, size: 21))
                                 .foregroundStyle(.primary)
                         }
                         Spacer()
@@ -82,11 +82,11 @@ struct FontBrowser: View {
                 }
             }
         }
-        .navigationTitle("Yazı tipleri")
+        .navigationTitle(ui("Yazı tipleri"))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Yazı tipi ara")
+        .searchable(text: $search, prompt: ui("Yazı tipi ara"))
         .toolbar {
-            Button("Yükle") { importing = true }
+            Button(ui("Yükle")) { importing = true }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.font], allowsMultipleSelection: true) { result in
             switch result {
@@ -98,7 +98,7 @@ struct FontBrowser: View {
                     category = "Yüklediklerim"
                     search = ""
                 }
-                message = "\(count) yüklendi · \(urls.count - count) yinelenen veya geçersiz"
+                message = ui("\(count) yüklendi · \(urls.count - count) yinelenen veya geçersiz", "\(count) imported · \(urls.count - count) duplicate or invalid")
             case .failure(let error): message = error.localizedDescription
             }
         }

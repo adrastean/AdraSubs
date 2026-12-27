@@ -16,34 +16,34 @@ struct LineSelection: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Aranacak ifade", text: $query)
+                TextField(ui("Aranacak ifade"), text: $query)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                Picker("Alan", selection: $field) {
-                    Text("Metin").tag("text")
-                    Text("Stil").tag("style")
-                    Text("Konuşmacı").tag("name")
-                    Text("Efekt").tag("effect")
+                Picker(ui("Alan"), selection: $field) {
+                    Text(ui("Metin")).tag("text")
+                    Text(ui("Stil")).tag("style")
+                    Text(ui("Konuşmacı")).tag("name")
+                    Text(ui("Efekt")).tag("effect")
                 }
-                Picker("Eşleşme", selection: $mode) {
-                    Text("İçerir").tag("contains")
-                    Text("Tam eşleşme").tag("exact")
-                    Text("Düzenli ifade").tag("regex")
+                Picker(ui("Eşleşme"), selection: $mode) {
+                    Text(ui("İçerir")).tag("contains")
+                    Text(ui("Tam eşleşme")).tag("exact")
+                    Text(ui("Düzenli ifade")).tag("regex")
                 }
-                Toggle("Büyük/küçük harf duyarlı", isOn: $caseSensitive)
-                Toggle("Eşleşmeyenleri seç", isOn: $inverted)
-                Picker("Seçim", selection: $operation) {
-                    Text("Değiştir").tag("set")
-                    Text("Ekle").tag("add")
-                    Text("Çıkar").tag("remove")
+                Toggle(ui("Büyük/küçük harf duyarlı"), isOn: $caseSensitive)
+                Toggle(ui("Eşleşmeyenleri seç"), isOn: $inverted)
+                Picker(ui("Seçim"), selection: $operation) {
+                    Text(ui("Değiştir")).tag("set")
+                    Text(ui("Ekle")).tag("add")
+                    Text(ui("Çıkar")).tag("remove")
                 }
-                if invalid { Text("Düzenli ifadeyi kontrol edin.").foregroundStyle(.red) }
+                if invalid { Text(ui("Düzenli ifadeyi kontrol edin.")).foregroundStyle(.red) }
             }
-            .navigationTitle("Koşula göre seç")
+            .navigationTitle(ui("Koşula göre seç"))
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("İptal") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(ui("İptal")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Seç") {
+                    Button(ui("Seç")) {
                         do {
                             let matches = try document.matching(query, field: field, mode: mode,
                                                                 caseSensitive: caseSensitive, inverted: inverted)
@@ -70,24 +70,24 @@ struct PasteOver: View {
     @State private var keys: Set<String> = ["text"]
     @State private var invalid = false
     private let fields = [
-        ("text", "Metin"), ("start", "Başlangıç"), ("end", "Bitiş"), ("style", "Stil"),
-        ("name", "Konuşmacı"), ("layer", "Katman"), ("effect", "Efekt"),
-        ("marginl", "Sol kenar"), ("marginr", "Sağ kenar"), ("marginv", "Dikey kenar")
+        ("text", ui("Metin")), ("start", ui("Başlangıç")), ("end", ui("Bitiş")), ("style", ui("Stil")),
+        ("name", ui("Konuşmacı")), ("layer", ui("Katman")), ("effect", ui("Efekt")),
+        ("marginl", ui("Sol kenar")), ("marginr", ui("Sağ kenar")), ("marginv", ui("Dikey kenar"))
     ]
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("\(selection.count) hedef satır · Dosya sırasıyla") {
-                    Button("Panodan al") { input = UIPasteboard.general.string ?? "" }
+                Section(ui("\(selection.count) hedef satır · Dosya sırasıyla", "\(selection.count) target lines · File order")) {
+                    Button(ui("Panodan al")) { input = UIPasteboard.general.string ?? "" }
                     TextEditor(text: $input).frame(minHeight: 100).autocorrectionDisabled()
-                    if invalid { Text("Satırları, seçilen alanları ve zamanları kontrol edin.").foregroundStyle(.red) }
+                    if invalid { Text(ui("Satırları, seçilen alanları ve zamanları kontrol edin.")).foregroundStyle(.red) }
                 }
-                Section("Yapıştırılacak alanlar") {
+                Section(ui("Yapıştırılacak alanlar")) {
                     HStack {
-                        Button("Metin") { keys = ["text"] }
-                        Button("Zaman") { keys = ["start", "end"] }
-                        Button("Tümü") { keys = Set(fields.map(\.0)) }
+                        Button(ui("Metin")) { keys = ["text"] }
+                        Button(ui("Zaman")) { keys = ["start", "end"] }
+                        Button(ui("Tümü")) { keys = Set(fields.map(\.0)) }
                     }
                     .buttonStyle(.borderless)
                     ForEach(fields, id: \.0) { key, label in
@@ -100,11 +100,11 @@ struct PasteOver: View {
                     }
                 }
             }
-            .navigationTitle("Üzerine yapıştır")
+            .navigationTitle(ui("Üzerine yapıştır"))
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("İptal") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(ui("İptal")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Uygula") {
+                    Button(ui("Uygula")) {
                         guard let result = model.document.pasteOver(selection, input: input, keys: keys) else {
                             invalid = true
                             return

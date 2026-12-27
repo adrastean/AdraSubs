@@ -103,7 +103,7 @@ struct AudioTimeline: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack {
-                Button(spectrum ? "Dalga" : "Spektrum") { spectrum.toggle() }
+                Button(spectrum ? ui("Dalga") : ui("Spektrum")) { spectrum.toggle() }
                 Spacer()
                 Button { start = max(0, start - length / 2) } label: { Image(systemName: "chevron.left") }
                 Button { length = max(1000, length / 2) } label: { Image(systemName: "plus.magnifyingglass") }
@@ -152,7 +152,7 @@ struct AudioTimeline: View {
                 }
                 .background(Color.black)
                 .overlay {
-                    if error { Text("Ses okunamadı").font(.caption).foregroundStyle(.white) }
+                    if error { Text(ui("Ses okunamadı")).font(.caption).foregroundStyle(.white) }
                     else if audio == nil { ProgressView().tint(.white) }
                 }
                 .gesture(DragGesture(minimumDistance: 0).onChanged { drag in

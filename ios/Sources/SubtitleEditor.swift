@@ -13,6 +13,7 @@ struct SubtitleEditor: View {
     @State private var showPaste = false
     @State private var showKaraoke = false
     @State private var showStyle = false
+    @State private var showColor = false
     @State private var selecting = false
     @State private var selected: Set<Int> = []
     @State private var showFind = false
@@ -30,36 +31,36 @@ struct SubtitleEditor: View {
             } else {
                 VStack(spacing: 0) {
                     HStack(spacing: 2) {
-                        Text(selecting ? "\(selected.count) seçili" : "Satırlar \(model.document.lines.count)")
+                        Text(selecting ? ui("\(selected.count) seçili", "\(selected.count) selected") : ui("Satırlar \(model.document.lines.count)", "Lines \(model.document.lines.count)"))
                             .font(.subheadline.bold())
                         Spacer(minLength: 0)
                         if selecting {
-                            Button("Bitti") { selecting = false; selected.removeAll() }
+                            Button(ui("Bitti")) { selecting = false; selected.removeAll() }
                                 .frame(minHeight: 44)
                         }
                         Menu {
-                            Button(selecting ? "Seçimi bitir" : "Satır seç") {
+                            Button(selecting ? ui("Seçimi bitir") : ui("Satır seç")) {
                                 selecting.toggle()
                                 selected.removeAll()
                             }
                             if selecting {
-                                Button("Tümünü seç") { selected = Set(model.document.lines.map(\.id)) }
+                                Button(ui("Tümünü seç")) { selected = Set(model.document.lines.map(\.id)) }
                             }
-                            Button("Koşula göre seç") { showSelection = true }
-                            Button("Bul ve değiştir") { showFind = true }
-                            Button("Çeviri yardımcısı") {
+                            Button(ui("Koşula göre seç")) { showSelection = true }
+                            Button(ui("Bul ve değiştir")) { showFind = true }
+                            Button(ui("Çeviri yardımcısı")) {
                                 translationLines = model.document.lines.filter { selected.isEmpty || selected.contains($0.id) }
                                 showTranslation = true
                             }
-                            Button("Zamanı kaydır") { showShift = true }
-                            Button("Zamanlama düzelt") { showTiming = true }
+                            Button(ui("Zamanı kaydır")) { showShift = true }
+                            Button(ui("Zamanlama düzelt")) { showTiming = true }
                             if !selected.isEmpty {
-                                Button("Satırları kopyala") {
+                                Button(ui("Satırları kopyala")) {
                                     UIPasteboard.general.string = model.document.copiedRows(selected)
-                                    model.statusMessage = "\(selected.count) satır kopyalandı"
+                                    model.statusMessage = ui("\(selected.count) satır kopyalandı", "\(selected.count) lines copied")
                                 }
-                                Button("Üzerine yapıştır") { showPaste = true }
-                                Menu("Stil uygula") {
+                                Button(ui("Üzerine yapıştır")) { showPaste = true }
+                                Menu(ui("Stil uygula")) {
                                     ForEach(model.document.styles, id: \.self) { style in
                                         Button(style) {
                                             batch { line in
@@ -70,33 +71,33 @@ struct SubtitleEditor: View {
                                         }
                                     }
                                 }
-                                Button("Çoğalt") { batch { [$0, $0] } }
-                                Button("Sil", role: .destructive) { confirmBatchDelete = true }
+                                Button(ui("Çoğalt")) { batch { [$0, $0] } }
+                                Button(ui("Sil"), role: .destructive) { confirmBatchDelete = true }
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
                         }
                         .disabled(model.document.lines.isEmpty)
-                        .accessibilityLabel("Satır araçları")
+                        .accessibilityLabel(ui("Satır araçları"))
                         if !selecting {
                             Button(action: model.undo) {
                                 Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44)
                             }
-                            .accessibilityLabel("Geri al")
+                            .accessibilityLabel(ui("Geri al"))
                             .disabled(!model.canUndo)
                             Button(action: model.redo) {
                                 Image(systemName: "arrow.uturn.forward").frame(width: 44, height: 44)
                             }
-                            .accessibilityLabel("Yinele")
+                            .accessibilityLabel(ui("Yinele"))
                             .disabled(!model.canRedo)
                             Button(action: model.addLine) {
-                                Label("Ekle", systemImage: "plus").frame(minHeight: 44)
+                                Label(ui("Ekle"), systemImage: "plus").frame(minHeight: 44)
                             }
                         }
                     }
                     if model.document.lines.isEmpty {
                         Spacer()
-                        Button("İlk satırı ekle", action: model.addLine).buttonStyle(.bordered)
+                        Button(ui("İlk satırı ekle"), action: model.addLine).buttonStyle(.bordered)
                         Spacer()
                     } else {
                         ScrollViewReader { proxy in
@@ -130,23 +131,23 @@ struct SubtitleEditor: View {
         .onChange(of: selected) { if !$0.isEmpty { selecting = true } }
         .sheet(isPresented: $showPaste) { PasteOver(model: model, selection: selected) }
         .sheet(isPresented: $showTranslation) { TranslationEditor(model: model, lines: translationLines) }
-        .confirmationDialog("\(selected.count) satır silinsin mi?", isPresented: $confirmBatchDelete,
+        .confirmationDialog(ui("\(selected.count) satır silinsin mi?", "Delete \(selected.count) lines?"), isPresented: $confirmBatchDelete,
                             titleVisibility: .visible) {
-            Button("Sil", role: .destructive) { batch { _ in [] } }
+            Button(ui("Sil"), role: .destructive) { batch { _ in [] } }
         }
-        .alert(selected.isEmpty ? "Tüm satırları kaydır" : "Seçili satırları kaydır", isPresented: $showShift) {
-            TextField("Milisaniye", text: $shift).keyboardType(.numbersAndPunctuation)
-            Button("İptal", role: .cancel) {}
-            Button("Kaydır") {
+        .alert(selected.isEmpty ? ui("Tüm satırları kaydır") : ui("Seçili satırları kaydır"), isPresented: $showShift) {
+            TextField(ui("Milisaniye"), text: $shift).keyboardType(.numbersAndPunctuation)
+            Button(ui("İptal"), role: .cancel) {}
+            Button(ui("Kaydır")) {
                 guard let value = Int64(shift), (-3_599_999_990...3_599_999_990).contains(value),
                       value % 10 == 0 else {
-                    model.editError = "10 ms’nin katı bir değer girin."
+                    model.editError = ui("10 ms’nin katı bir değer girin.")
                     return
                 }
                 model.shiftAll(by: value, selection: selected)
             }
         } message: {
-            Text("Milisaniye cinsinden ileri veya geri kaydırın. Örnek −500 veya 1200.")
+            Text(ui("Milisaniye cinsinden ileri veya geri kaydırın. Örnek −500 veya 1200."))
         }
     }
 
@@ -186,7 +187,7 @@ struct SubtitleEditor: View {
                     .foregroundStyle(active ? Color.indigo : Color.secondary)
                     let clean = ASSOverrides.blocks(line.text).filter { !$0.1 }.map { $0.0 }.joined()
                         .replacingOccurrences(of: "\\N", with: " ↵ ")
-                    Text(clean.isEmpty ? (line.text.isEmpty ? "Boş satır" : line.text) : clean)
+                    Text(clean.isEmpty ? (line.text.isEmpty ? ui("Boş satır") : line.text) : clean)
                         .font(.callout).lineLimit(2).multilineTextAlignment(.leading)
                 }
             }
@@ -206,11 +207,11 @@ struct SubtitleEditor: View {
         let position = model.playhead
         return VStack(spacing: 8) {
             HStack {
-                Text(existing.map { "Satır \($0 + 1)" } ?? "Yeni satır").font(.headline)
+                Text(existing.map { ui("Satır \($0 + 1)", "Line \($0 + 1)") } ?? ui("Yeni satır")).font(.headline)
                 Spacer()
                 Menu {
                     if model.document.styleFields(item.style) != nil {
-                        Button("Ortak stili düzenle") { showStyle = true }
+                        Button(ui("Ortak stili düzenle")) { showStyle = true }
                         Divider()
                     }
                     ForEach(model.document.styles, id: \.self) { style in
@@ -222,8 +223,8 @@ struct SubtitleEditor: View {
                 if let existing {
                     let nextLine = model.document.lines.dropFirst(existing + 1).first
                     Menu {
-                        Button("Çoğalt") { model.apply([item, item]) }
-                        Button("Oynatma konumunda böl") {
+                        Button(ui("Çoğalt")) { model.apply([item, item]) }
+                        Button(ui("Oynatma konumunda böl")) {
                             var first = item
                             var second = item
                             first.end = position
@@ -232,7 +233,7 @@ struct SubtitleEditor: View {
                         }
                         .disabled(position <= item.start || position >= item.end)
                         if let next = nextLine {
-                            Button("Sonrakiyle birleştir") {
+                            Button(ui("Sonrakiyle birleştir")) {
                                 var merged = item
                                 merged.start = min(item.start, next.start)
                                 merged.end = max(item.end, next.end)
@@ -240,20 +241,20 @@ struct SubtitleEditor: View {
                                 model.apply([merged], removing: next)
                             }
                         }
-                        Button("Sil", role: .destructive) { confirmDelete = true }
+                        Button(ui("Sil"), role: .destructive) { confirmDelete = true }
                     } label: {
                         Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Satır işlemleri")
+                    .accessibilityLabel(ui("Satır işlemleri"))
                 }
                 if typing {
                     Button { typing = false } label: {
                         Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Klavyeyi kapat")
+                    .accessibilityLabel(ui("Klavyeyi kapat"))
                 }
             }
-            TextField("Altyazı metni", text: line.text, axis: .vertical)
+            TextField(ui("Altyazı metni"), text: line.text, axis: .vertical)
                 .lineLimit(2...5)
                 .font(.body)
                 .focused($typing)
@@ -263,40 +264,41 @@ struct SubtitleEditor: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
             HStack(spacing: 4) {
-                formatButton("b", "bold", "Kalın", line)
-                formatButton("i", "italic", "İtalik", line)
-                formatButton("u", "underline", "Altı çizili", line)
-                formatButton("s", "strikethrough", "Üstü çizili", line)
-                Menu("Etiket") {
-                    Button("Satır sonu") { line.wrappedValue.text += "\\N" }
-                    Button("Solma") { line.wrappedValue.text = "{\\fad(300,300)}" + line.wrappedValue.text }
-                    Button("Üstte") { line.wrappedValue.text = "{\\an8}" + line.wrappedValue.text }
-                    Button("Ortada") { line.wrappedValue.text = "{\\an5}" + line.wrappedValue.text }
+                formatButton("b", "bold", ui("Kalın"), line)
+                formatButton("i", "italic", ui("İtalik"), line)
+                formatButton("u", "underline", ui("Altı çizili"), line)
+                formatButton("s", "strikethrough", ui("Üstü çizili"), line)
+                Menu(ui("Etiket")) {
+                    Button(ui("Renk kodu")) { showColor = true }
+                    Button(ui("Satır sonu")) { line.wrappedValue.text += "\\N" }
+                    Button(ui("Solma")) { line.wrappedValue.text = "{\\fad(300,300)}" + line.wrappedValue.text }
+                    Button(ui("Üstte")) { line.wrappedValue.text = "{\\an8}" + line.wrappedValue.text }
+                    Button(ui("Ortada")) { line.wrappedValue.text = "{\\an5}" + line.wrappedValue.text }
                 }
             }
             VStack(spacing: 4) {
-                LineTiming(title: "Başlangıç", time: line.start, playhead: model.playhead, seek: model.seek)
+                LineTiming(title: ui("Başlangıç"), time: line.start, playhead: model.playhead, seek: model.seek)
                 Divider()
-                LineTiming(title: "Bitiş", time: line.end, playhead: model.playhead, seek: model.seek)
+                LineTiming(title: ui("Bitiş"), time: line.end, playhead: model.playhead, seek: model.seek)
             }
             .padding(8)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
             if item.end <= item.start {
-                Text("Bitiş, başlangıçtan sonra olmalı.").foregroundStyle(.red)
+                Text(ui("Bitiş, başlangıçtan sonra olmalı.")).foregroundStyle(.red)
             } else {
-                Text("Süre  \(SubtitleLine.timestamp(item.end - item.start))")
+                Text(ui("Süre  \(SubtitleLine.timestamp(item.end - item.start))", "Duration  \(SubtitleLine.timestamp(item.end - item.start))"))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
             HStack {
                 Button { model.stepFrame(-1) } label: { Image(systemName: "backward.frame.fill") }
                     .disabled(!model.hasVideo)
-                    .accessibilityLabel("Önceki kare")
+                    .accessibilityLabel(ui("Önceki kare"))
                 Button { model.stepFrame(1) } label: { Image(systemName: "forward.frame.fill") }
                     .disabled(!model.hasVideo)
-                    .accessibilityLabel("Sonraki kare")
+                    .accessibilityLabel(ui("Sonraki kare"))
                 Spacer()
                 Button(action: model.toggleLoop) {
-                    Label(model.looping ? "Durdur" : "Döngü", systemImage: "repeat")
+                    Label(model.looping ? ui("Durdur") : ui("Döngü"), systemImage: "repeat")
                 }
                 .disabled(!item.isValid || item.start >= model.durationMs)
                 Button("Karaoke") { showKaraoke = true }.disabled(!item.isValid)
@@ -305,31 +307,36 @@ struct SubtitleEditor: View {
             if let url = model.videoURL {
                 AudioTimeline(model: model, line: line, url: url)
             }
-            Stepper("Katman \(item.layer)", value: line.layer, in: 0...Int(Int32.max))
-            DisclosureGroup("Oyuncu, efekt ve kenar boşlukları") {
-                extraField("Oyuncu", "name", line)
-                extraField("Efekt", "effect", line)
-                extraField("Sol", "marginl", line)
-                extraField("Sağ", "marginr", line)
-                extraField("Dikey", "marginv", line)
+            Stepper(ui("Katman \(item.layer)", "Layer \(item.layer)"), value: line.layer, in: 0...Int(Int32.max))
+            DisclosureGroup(ui("Oyuncu, efekt ve kenar boşlukları")) {
+                extraField(ui("Oyuncu"), "name", line)
+                extraField(ui("Efekt"), "effect", line)
+                extraField(ui("Sol"), "marginl", line)
+                extraField(ui("Sağ"), "marginr", line)
+                extraField(ui("Dikey"), "marginv", line)
             }
         }
         .font(.subheadline)
         .sheet(isPresented: $showKaraoke) { KaraokeEditor(model: model, line: line) }
+        .sheet(isPresented: $showColor) {
+            ColorCodeView(initial: model.document.styleFields(item.style)?["primarycolour"] ?? "#FFFFFF") {
+                line.wrappedValue.text = $0.applying(to: line.wrappedValue.text)
+            }
+        }
         .sheet(isPresented: $showStyle) {
             if let fields = model.document.styleFields(item.style) {
                 NavigationStack {
                     StyleEditor(model: model, original: item.style, fields: fields)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button("İptal") { showStyle = false }
+                                Button(ui("İptal")) { showStyle = false }
                             }
                         }
                 }
             }
         }
-        .confirmationDialog("Satır silinsin mi?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Sil", role: .destructive) { model.apply([]) }
+        .confirmationDialog(ui("Satır silinsin mi?"), isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button(ui("Sil"), role: .destructive) { model.apply([]) }
         }
     }
 
@@ -369,6 +376,6 @@ struct SubtitleEditor: View {
                 }
         }
         .accessibilityLabel(label)
-        .accessibilityValue(state == .on ? "Açık" : state == .mixed ? "Kısmen" : "Kapalı")
+        .accessibilityValue(state == .on ? ui("Açık", "On") : state == .mixed ? ui("Kısmen") : ui("Kapalı"))
     }
 }

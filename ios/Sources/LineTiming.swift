@@ -14,7 +14,7 @@ struct LineTiming: View {
             Button { seek(time) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.caption.weight(.semibold))
-                    Label("Git", systemImage: "playhead").font(.caption2)
+                    Label(ui("Git"), systemImage: "playhead").font(.caption2)
                 }
                 .frame(minWidth: 58, minHeight: 44, alignment: .leading)
             }
@@ -30,18 +30,18 @@ struct LineTiming: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
             }
-            .accessibilityLabel("\(title) saniyesini gir")
+            .accessibilityLabel(ui("\(title) saniyesini gir", "Enter \(title) in seconds"))
             .accessibilityValue(SubtitleLine.timestamp(time))
             nudge(1)
-            Button("Şimdi") { time = playhead }
+            Button(ui("Şimdi")) { time = playhead }
                 .frame(minWidth: 46, minHeight: 44)
-                .accessibilityLabel("\(title) zamanını oynatma konumuna ayarla")
+                .accessibilityLabel(ui("\(title) zamanını oynatma konumuna ayarla", "Set \(title) to playhead"))
         }
-        .alert("\(title) (saniye)", isPresented: $entering) {
+        .alert(ui("\(title) (saniye)", "\(title) (seconds)"), isPresented: $entering) {
             TextField(String(format: "%.2f", Double(time) / 1000), text: $input)
                 .keyboardType(.decimalPad)
-            Button("İptal", role: .cancel) {}
-            Button("Tamam") {
+            Button(ui("İptal"), role: .cancel) {}
+            Button(ui("Tamam")) {
                 if let value = SubtitleLine.enteredSeconds(input) {
                     time = value
                     invalid = false
@@ -50,7 +50,7 @@ struct LineTiming: View {
         }
         .onChange(of: time) { _ in invalid = false }
         if invalid {
-            Text("Saniyeyi 12,50 gibi girin.").font(.caption).foregroundStyle(.red)
+            Text(ui("Saniyeyi 12,50 gibi girin.")).font(.caption).foregroundStyle(.red)
         }
     }
 
@@ -83,7 +83,7 @@ struct NudgeButton: UIViewRepresentable {
     func updateUIView(_ button: RepeatButton, context: Context) {
         button.adjust = adjust
         button.configuration?.image = UIImage(systemName: direction > 0 ? "plus" : "minus")
-        button.accessibilityLabel = title + (direction > 0 ? " artır" : " azalt")
+        button.accessibilityLabel = title + (direction > 0 ? ui(" artır") : ui(" azalt"))
     }
 
     static func dismantleUIView(_ button: RepeatButton, coordinator: ()) {

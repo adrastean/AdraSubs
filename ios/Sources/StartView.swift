@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct StartView: View {
+    @AppStorage("interfaceLanguage") private var language = ""
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var visible = false
     let resumeTitle: String
     let resume: () -> Void
     let create: () -> Void
@@ -11,18 +14,29 @@ struct StartView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Image(systemName: "captions.bubble.fill").font(.system(size: 42)).foregroundStyle(.indigo)
+                    HStack {
+                        Image(systemName: "captions.bubble.fill").font(.system(size: 42)).foregroundStyle(.indigo)
+                        Spacer()
+                        Menu {
+                            Picker(ui("Dil"), selection: $language) {
+                                Text("Türkçe").tag("tr")
+                                Text("English").tag("en")
+                            }
+                        } label: {
+                            Label(language.uppercased(), systemImage: "globe").frame(minHeight: 44)
+                        }.accessibilityLabel(ui("Dil"))
+                    }
                     Text("SubForge").font(.largeTitle.bold())
-                    Text("Altyazı stüdyosu").foregroundStyle(.secondary)
+                    Text(ui("Altyazı stüdyosu")).foregroundStyle(.secondary)
                 }.padding(.vertical, 24)
                 Button(action: create) {
-                    Label("Yeni altyazı", systemImage: "plus")
+                    Label(ui("Yeni altyazı"), systemImage: "plus")
                         .font(.headline).frame(maxWidth: .infinity, minHeight: 42)
                 }.buttonStyle(.borderedProminent)
                 VStack(spacing: 0) {
-                    action("Altyazı aç", "ASS veya SRT", "doc.text", subtitles)
+                    action(ui("Altyazı aç"), ui("ASS veya SRT"), "doc.text", subtitles)
                     Divider().padding(.leading, 62)
-                    action("Video aç", "Videodan altyazı çıkar", "film", video)
+                    action(ui("Video aç"), ui("Videodan altyazı çıkar"), "film", video)
                 }
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                 Button(action: resume) {
@@ -31,6 +45,10 @@ struct StartView: View {
             }
             .padding(24).frame(maxWidth: 540)
             .frame(maxWidth: .infinity)
+            .opacity(visible || reduced ? 1 : 0)
+            .offset(y: visible || reduced ? 0 : 12)
+            .animation(reduced ? nil : .easeOut(duration: 0.26), value: visible)
+            .onAppear { visible = true }
         }
         .background(Color(uiColor: .systemGroupedBackground))
     }

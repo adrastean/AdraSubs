@@ -13,7 +13,7 @@ struct StyleManager: View {
         let previous = model.document.styles.first { $0.caseInsensitiveCompare(name) == .orderedSame }
         if let script = model.document.styleScript(previous ?? base, fields: fields, copy: previous == nil) {
             model.commitEdit(script)
-            notice = "\(name) projeye uygulandı"
+            notice = ui("\(name) projeye uygulandı", "Applied \(name) to project")
         }
     }
 
@@ -21,13 +21,13 @@ struct StyleManager: View {
         NavigationStack {
             List {
                 if model.document.styles.isEmpty {
-                    Text("Bu dosyada V4+ stili yok.")
+                    Text(ui("Bu dosyada V4+ stili yok."))
                 }
                 if !notice.isEmpty { Text(notice).font(.caption) }
                 if !model.document.lines.isEmpty && !model.document.styles.isEmpty {
-                    NavigationLink("Stil yardımcısı") { StylingAssistant(model: model) }
+                    NavigationLink(ui("Stil yardımcısı")) { StylingAssistant(model: model) }
                 }
-                Section("Projede") {
+                Section(ui("Projede")) {
                     ForEach(model.document.styles, id: \.self) { name in
                         if let fields = model.document.styleFields(name) {
                             NavigationLink {
@@ -37,19 +37,19 @@ struct StyleManager: View {
                                     Text(name).font(.headline)
                                     if let font = fields["fontname"], UIFont.fontNames(forFamilyName: font).isEmpty,
                                        UIFont(name: font, size: 16) == nil {
-                                        Label("Yazı tipi eksik", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                                        Label(ui("Yazı tipi eksik"), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                                     }
                                     Text([fields["fontname"], fields["fontsize"]].compactMap { $0 }.joined(separator: " · "))
                                         .font(.subheadline).foregroundStyle(.secondary)
                                 }.padding(.vertical, 4)
                             }
                         } else {
-                            Text("\(name) · Biçim okunamadı")
+                            Text(ui("\(name) · Biçim okunamadı", "\(name) · Invalid format"))
                         }
                     }
                 }
                 if !model.savedStyles.isEmpty {
-                    Section("Kitaplığım") {
+                    Section(ui("Kitaplığım")) {
                         ForEach(model.savedStyles.keys.sorted(), id: \.self) { name in
                             Button {
                                 if model.document.styles.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
@@ -60,21 +60,21 @@ struct StyleManager: View {
                             }
                             .disabled(model.document.styles.isEmpty)
                             .swipeActions {
-                                Button("Sil", role: .destructive) { model.savedStyles[name] = nil }
+                                Button(ui("Sil"), role: .destructive) { model.savedStyles[name] = nil }
                             }
                         }
                     }
                 }
             }
-            .confirmationDialog("Aynı adlı stil tüm satırlarda güncellensin mi?", isPresented: Binding(
+            .confirmationDialog(ui("Aynı adlı stil tüm satırlarda güncellensin mi?"), isPresented: Binding(
                 get: { replacement != nil }, set: { if !$0 { replacement = nil } }
             ), titleVisibility: .visible, presenting: replacement) { name in
-                Button("Güncelle") { applySaved(name) }
+                Button(ui("Güncelle")) { applySaved(name) }
             }
-            .navigationTitle("Stiller")
+            .navigationTitle(ui("Stiller"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Bitti") { dismiss() }
+                    Button(ui("Bitti")) { dismiss() }
                 }
             }
         }
@@ -90,9 +90,10 @@ struct StyleEditor: View {
     @State private var invalidName = false
 
     @State private var savePreset = false
-    @State private var sampleText = "Şehir uyanırken yola çıktık."
+    @State private var sampleText = ui("Şehir uyanırken yola çıktık.", "We set out at dawn.")
     @State private var backdrop = Color(white: 0.15)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var colorKey: String?
     @State private var tab = 0
     @State private var preview: CGImage?
     @State private var renderer = LibAssRenderer(frameWidth: 960, frameHeight: 260)
@@ -119,24 +120,29 @@ struct StyleEditor: View {
                 preview = renderer?.renderFrame(atMs: 1000).image
             }
             HStack {
-                TextField("Önizleme metni", text: $sampleText).textFieldStyle(.roundedBorder)
-                ColorPicker("Önizleme zemini", selection: $backdrop).labelsHidden()
+                TextField(ui("Önizleme metni"), text: $sampleText).textFieldStyle(.roundedBorder)
+                ColorPicker(ui("Önizleme zemini"), selection: $backdrop).labelsHidden()
             }.padding(.horizontal)
-            Picker("Stil ayarları", selection: $tab) {
-                Text("Yazı").tag(0)
-                Text("Renk").tag(1)
-                Text("Yerleşim").tag(2)
-                Text("Diğer").tag(3)
+            Picker(ui("Stil ayarları"), selection: $tab) {
+                Text(ui("Yazı")).tag(0)
+                Text(ui("Renk")).tag(1)
+                Text(ui("Yerleşim")).tag(2)
+                Text(ui("Diğer")).tag(3)
             }
             .pickerStyle(.segmented).padding(.horizontal)
             settings.animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: tab)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: Binding(get: { colorKey != nil }, set: { if !$0 { colorKey = nil } })) {
+            if let key = colorKey {
+                ColorCodeView(initial: fields[key] ?? "") { fields[key] = $0.ass }
+            }
+        }
         .navigationTitle(original)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Uygula") {
+                Button(ui("Uygula")) {
                     fields["name"] = fields["name"]?.trimmingCharacters(in: .whitespaces)
                     guard let script = model.document.styleScript(original, fields: fields, copy: copy) else {
                         invalidName = true
@@ -153,48 +159,48 @@ struct StyleEditor: View {
     private var settings: some View {
         Form {
             if tab == 0 {
-                Section("Stil") {
+                Section(ui("Stil")) {
                     if model.draft == nil {
-                        Toggle("Kopya oluştur", isOn: $copy)
+                        Toggle(ui("Kopya oluştur"), isOn: $copy)
                             .onChange(of: copy) { fields["name"] = $0 ? original + " 2" : original }
-                        TextField("Stil adı", text: field("name"))
+                        TextField(ui("Stil adı"), text: field("name"))
                     }
                     if !copy {
-                        Text("\(model.document.lines.filter { $0.style == original }.count) satır bu stili kullanıyor")
+                        Text(ui("\(model.document.lines.filter { $0.style == original }.count) satır bu stili kullanıyor", "\(model.document.lines.filter { $0.style == original }.count) lines use this style"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Toggle("Kitaplığıma kaydet", isOn: $savePreset)
+                    Toggle(ui("Kitaplığıma kaydet"), isOn: $savePreset)
                     if invalidName {
-                        Text("Benzersiz bir ad girin. Virgül kullanmayın.").foregroundStyle(.red)
+                        Text(ui("Benzersiz bir ad girin. Virgül kullanmayın.")).foregroundStyle(.red)
                     }
                 }
-                Section("Yazı") {
+                Section(ui("Yazı")) {
                     NavigationLink {
                         FontBrowser(model: model, selection: field("fontname"))
                     } label: {
-                        LabeledContent("Yazı tipi", value: fields["fontname"] ?? "")
+                        LabeledContent(ui("Yazı tipi"), value: fields["fontname"] ?? "")
                     }
-                    number("Boyut", "fontsize", range: 1...500)
-                    flag("Kalın", "bold")
-                    flag("İtalik", "italic")
-                    flag("Altı çizili", "underline")
-                    flag("Üstü çizili", "strikeout")
+                    number(ui("Boyut"), "fontsize", range: 1...500)
+                    flag(ui("Kalın"), "bold")
+                    flag(ui("İtalik"), "italic")
+                    flag(ui("Altı çizili"), "underline")
+                    flag(ui("Üstü çizili"), "strikeout")
                 }
             } else if tab == 1 {
-                Section("Renkler") {
-                    color("Metin", "primarycolour")
+                Section(ui("Renkler")) {
+                    color(ui("Metin"), "primarycolour")
                     color("Karaoke", "secondarycolour")
-                    color("Kenar", "outlinecolour")
-                    color("Gölge", "backcolour")
+                    color(ui("Kenar"), "outlinecolour")
+                    color(ui("Gölge"), "backcolour")
                 }
             } else if tab == 2 {
-                Section("Görünüm") {
-                    number("Kenar kalınlığı", "outline", range: 0...100)
-                    number("Gölge", "shadow", range: 0...100)
-                    Toggle("Opak kutu", isOn: Binding(get: { fields["borderstyle"] == "3" },
+                Section(ui("Görünüm")) {
+                    number(ui("Kenar kalınlığı"), "outline", range: 0...100)
+                    number(ui("Gölge"), "shadow", range: 0...100)
+                    Toggle(ui("Opak kutu"), isOn: Binding(get: { fields["borderstyle"] == "3" },
                                                     set: { fields["borderstyle"] = $0 ? "3" : "1" }))
                 }
-                Section("Hizalama") {
+                Section(ui("Hizalama")) {
                     Grid {
                         ForEach([7, 4, 1], id: \.self) { base in
                             GridRow {
@@ -206,30 +212,30 @@ struct StyleEditor: View {
                                             .background(Color.indigo.opacity(active ? 0.22 : 0.05), in: RoundedRectangle(cornerRadius: 8))
                                     }
                                     .buttonStyle(.borderless)
-                                    .accessibilityLabel("Hizalama \(value)")
+                                    .accessibilityLabel(ui("Hizalama \(value)", "Alignment \(value)"))
                                 }
                             }
                         }
                     }
                 }
-                Section("Kenar boşlukları") {
-                    number("Sol", "marginl", range: 0...9999)
-                    number("Sağ", "marginr", range: 0...9999)
-                    number("Dikey", "marginv", range: 0...9999)
+                Section(ui("Kenar boşlukları")) {
+                    number(ui("Sol"), "marginl", range: 0...9999)
+                    number(ui("Sağ"), "marginr", range: 0...9999)
+                    number(ui("Dikey"), "marginv", range: 0...9999)
                 }
             } else {
-                Section("Dönüşüm") {
-                    number("Ölçek X %", "scalex", range: 1...1000)
-                    number("Ölçek Y %", "scaley", range: 1...1000)
-                    number("Dönüş °", "angle", range: -360...360)
-                    number("Harf aralığı", "spacing", range: -100...500)
+                Section(ui("Dönüşüm")) {
+                    number(ui("Ölçek X %"), "scalex", range: 1...1000)
+                    number(ui("Ölçek Y %"), "scaley", range: 1...1000)
+                    number(ui("Dönüş °"), "angle", range: -360...360)
+                    number(ui("Harf aralığı"), "spacing", range: -100...500)
                 }
                 Section {
-                    Picker("Kodlama", selection: field("encoding")) {
-                        ForEach(["0 ANSI", "1 Varsayılan", "2 Simge", "77 Mac", "128 Japonca", "129 Korece",
-                                 "130 Johab", "134 Basitleştirilmiş Çince", "136 Geleneksel Çince",
-                                 "161 Yunanca", "162 Türkçe", "163 Vietnamca", "177 İbranice", "178 Arapça",
-                                 "186 Baltık", "204 Kiril", "222 Tayca", "238 Orta Avrupa", "255 OEM"], id: \.self) { value in
+                    Picker(ui("Kodlama"), selection: field("encoding")) {
+                        ForEach(["0 ANSI", ui("1 Varsayılan"), ui("2 Simge"), "77 Mac", ui("128 Japonca"), ui("129 Korece"),
+                                 "130 Johab", ui("134 Basitleştirilmiş Çince"), ui("136 Geleneksel Çince"),
+                                 ui("161 Yunanca"), ui("162 Türkçe"), ui("163 Vietnamca"), ui("177 İbranice"), ui("178 Arapça"),
+                                 ui("186 Baltık"), ui("204 Kiril"), ui("222 Tayca"), ui("238 Orta Avrupa"), "255 OEM"], id: \.self) { value in
                             Text(value).tag(String(value.prefix { $0.isNumber }))
                         }
                     }
@@ -269,25 +275,36 @@ struct StyleEditor: View {
     }
 
     private func color(_ title: String, _ key: String) -> some View {
-        ColorPicker(title, selection: Binding(
-            get: {
-                let raw = (fields[key] ?? "").uppercased()
-                let value = UInt32(raw.replacingOccurrences(of: "&H", with: "")
-                    .replacingOccurrences(of: "&", with: ""), radix: 16) ?? 0
-                return Color(red: Double(value & 255) / 255,
-                             green: Double((value >> 8) & 255) / 255,
-                             blue: Double((value >> 16) & 255) / 255,
-                             opacity: 1 - Double(value >> 24) / 255)
-            },
-            set: { selected in
-                var red: CGFloat = 0
-                var green: CGFloat = 0
-                var blue: CGFloat = 0
-                var alpha: CGFloat = 0
-                guard UIColor(selected).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return }
-                let bytes = [1 - alpha, blue, green, red].map { Int((min(1, max(0, $0)) * 255).rounded()) }
-                fields[key] = "&H" + bytes.map { String(format: "%02X", $0) }.joined()
-            }
-        ))
+        HStack {
+            Button {
+                colorKey = key
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).foregroundStyle(.primary)
+                    Text(ASSColor(fields[key] ?? "")?.hex ?? ui("Renk kodu")).font(.caption.monospaced())
+                }.frame(minHeight: 44)
+            }.buttonStyle(.borderless)
+            Spacer()
+            ColorPicker(title, selection: Binding(
+                get: {
+                    let raw = (fields[key] ?? "").uppercased()
+                    let value = UInt32(raw.replacingOccurrences(of: "&H", with: "")
+                        .replacingOccurrences(of: "&", with: ""), radix: 16) ?? 0
+                    return Color(red: Double(value & 255) / 255,
+                                 green: Double((value >> 8) & 255) / 255,
+                                 blue: Double((value >> 16) & 255) / 255,
+                                 opacity: 1 - Double(value >> 24) / 255)
+                },
+                set: { selected in
+                    var red: CGFloat = 0
+                    var green: CGFloat = 0
+                    var blue: CGFloat = 0
+                    var alpha: CGFloat = 0
+                    guard UIColor(selected).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return }
+                    let bytes = [1 - alpha, blue, green, red].map { Int((min(1, max(0, $0)) * 255).rounded()) }
+                    fields[key] = "&H" + bytes.map { String(format: "%02X", $0) }.joined()
+                }
+            )).labelsHidden()
+        }
     }
 }

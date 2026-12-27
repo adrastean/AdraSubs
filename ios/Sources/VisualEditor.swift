@@ -271,7 +271,7 @@ struct VisualToolBar: View {
                         Button { tool = item } label: {
                             VStack(spacing: 5) {
                                 Image(systemName: symbol(item)).font(.body)
-                                Text(item.rawValue).font(.caption.weight(.medium))
+                                Text(ui(item.rawValue)).font(.caption.weight(.medium))
                             }
                             .padding(.horizontal, 10)
                             .frame(minWidth: 68, minHeight: 56)

@@ -55,7 +55,7 @@ struct ContentView: View {
     var body: some View {
         Group {
             if home {
-                StartView(resumeTitle: started ? "Düzenlemeye dön" : "Örneği incele", resume: {
+                StartView(resumeTitle: started ? ui("Düzenlemeye dön") : ui("Örneği incele"), resume: {
                     started = true
                     home = false
                 }, create: { replaceDocument(new: true) },
@@ -76,15 +76,15 @@ struct ContentView: View {
                 ZStack {
                     Color.black.opacity(0.35).ignoresSafeArea()
                     VStack {
-                        ProgressView("Video alınıyor")
-                        Button("İptal") { movie = nil; importingMovie = false }
+                        ProgressView(ui("Video alınıyor"))
+                        Button(ui("İptal")) { movie = nil; importingMovie = false }
                     }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                 }
             }
         }
-        .confirmationDialog("Video aç", isPresented: $videoSource) {
-            Button("Fotoğraflar") { gallery = true }
-            Button("Dosyalar") { openPicker(video: true) }
+        .confirmationDialog(ui("Video aç"), isPresented: $videoSource) {
+            Button(ui("Fotoğraflar")) { gallery = true }
+            Button(ui("Dosyalar")) { openPicker(video: true) }
         }
         .photosPicker(isPresented: $gallery, selection: $movie, matching: .videos, preferredItemEncoding: .current)
         .task(id: movie) {
@@ -103,7 +103,7 @@ struct ContentView: View {
                 }
                 model.loadVideo(url: file.url, temporary: true)
             } catch {
-                if !Task.isCancelled { model.editError = "Fotoğraflar’dan video alınamadı." }
+                if !Task.isCancelled { model.editError = ui("Fotoğraflar’dan video alınamadı.") }
             }
         }
         .sheet(isPresented: $showTracks) {
@@ -120,17 +120,17 @@ struct ContentView: View {
         .onChange(of: scenePhase) { phase in
             if phase != .active { model.saveRecovery() }
         }
-        .alert("Otomatik kayıt bulundu", isPresented: $model.offerRecovery) {
-            Button("Kurtar") { model.recover(); started = true; home = false }
-            Button("Sil", role: .destructive, action: model.discardRecovery)
+        .alert(ui("Otomatik kayıt bulundu"), isPresented: $model.offerRecovery) {
+            Button(ui("Kurtar")) { model.recover(); started = true; home = false }
+            Button(ui("Sil"), role: .destructive, action: model.discardRecovery)
         } message: {
-            Text("Son düzenlemeleri yeni bir ASS belgesi olarak açabilirsiniz.")
+            Text(ui("Son düzenlemeleri yeni bir ASS belgesi olarak açabilirsiniz."))
         }
         .sheet(isPresented: $showStyles) { StyleManager(model: model) }
-        .confirmationDialog("Kaydedilmemiş değişiklikler var", isPresented: $confirmDiscard,
+        .confirmationDialog(ui("Kaydedilmemiş değişiklikler var"), isPresented: $confirmDiscard,
                             titleVisibility: .visible) {
-            Button("Değişiklikleri bırak", role: .destructive) { replaceConfirmed() }
-            Button("İptal", role: .cancel) {}
+            Button(ui("Değişiklikleri bırak"), role: .destructive) { replaceConfirmed() }
+            Button(ui("İptal"), role: .cancel) {}
         }
         .fileExporter(isPresented: $showExporter, document: exportFile,
                       contentType: exportingSRT ? ASSFile.srt : ASSFile.type,
@@ -138,17 +138,17 @@ struct ContentView: View {
             switch result {
             case .success(let url):
                 if exportingSRT {
-                    model.statusMessage = "SRT dışa aktarıldı • \(url.lastPathComponent)"
+                    model.statusMessage = ui("SRT dışa aktarıldı • \(url.lastPathComponent)", "Exported SRT • \(url.lastPathComponent)")
                 } else if let exportFile { model.saved(url, script: exportFile.script) }
             case .failure(let error):
                 model.editError = error.localizedDescription
             }
         }
-        .alert("Altyazı", isPresented: Binding(
+        .alert(ui("Altyazı"), isPresented: Binding(
             get: { model.editError != nil },
             set: { if !$0 { model.editError = nil } }
         )) {
-            Button("Tamam", role: .cancel) {}
+            Button(ui("Tamam"), role: .cancel) {}
         } message: {
             Text(model.editError ?? "")
         }
@@ -182,7 +182,7 @@ struct ContentView: View {
                     Button { fullscreen = false } label: {
                         Image(systemName: "arrow.down.right.and.arrow.up.left")
                             .frame(width: 48, height: 48).background(.black.opacity(0.7), in: Circle())
-                    }.accessibilityLabel("Tam ekrandan çık").padding(8)
+                    }.accessibilityLabel(ui("Tam ekrandan çık")).padding(8)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -199,14 +199,14 @@ struct ContentView: View {
             VStack(spacing: 8) {
                 if visual, let draft = model.draftBinding {
                     HStack {
-                        Button("İptal") { draft.wrappedValue.text = beforeVisual; visual = false }
+                        Button(ui("İptal")) { draft.wrappedValue.text = beforeVisual; visual = false }
                         Spacer()
                         Menu {
-                            Picker("Araç", selection: $tool) {
-                                ForEach(VisualTool.allCases) { Text($0.rawValue).tag($0) }
+                            Picker(ui("Araç"), selection: $tool) {
+                                ForEach(VisualTool.allCases) { Text(ui($0.rawValue)).tag($0) }
                             }
                             if tool.keys.contains("clip") {
-                                Button("Maskeyi ters çevir") {
+                                Button(ui("Maskeyi ters çevir")) {
                                     let text = draft.wrappedValue.text
                                     let inverse = ASSOverrides.value("iclip", in: text)
                                     if let value = inverse ?? ASSOverrides.value("clip", in: text) {
@@ -215,14 +215,14 @@ struct ContentView: View {
                                     }
                                 }
                             }
-                            Button("Etiketi kaldır") {
+                            Button(ui("Etiketi kaldır")) {
                                 draft.wrappedValue.text = ASSOverrides.setting("", replacing: tool.keys, in: draft.wrappedValue.text)
                             }
                         } label: {
-                            Label(tool.rawValue, systemImage: "chevron.down")
+                            Label(ui(tool.rawValue), systemImage: "chevron.down")
                         }
                         Spacer()
-                        Button("Bitti") { visual = false }.bold()
+                        Button(ui("Bitti")) { visual = false }.bold()
                     }
                     preview
                     Slider(value: Binding(
@@ -233,17 +233,17 @@ struct ContentView: View {
                 } else {
                     if let line = model.draft {
                         HStack {
-                            Button("İptal", action: model.cancelEdit).frame(minHeight: 44)
+                            Button(ui("İptal"), action: model.cancelEdit).frame(minHeight: 44)
                             Spacer()
                             Button {
                                 beforeVisual = line.text
                                 visual = true
                             } label: {
-                                Label("Görsel", systemImage: "move.3d").frame(minHeight: 44)
+                                Label(ui("Görsel"), systemImage: "move.3d").frame(minHeight: 44)
                             }
                             .disabled(!line.isValid)
                             Spacer()
-                            Button("Uygula") { model.apply([line]) }
+                            Button(ui("Uygula")) { model.apply([line]) }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(!line.isValid)
                         }
@@ -265,7 +265,7 @@ struct ContentView: View {
                                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                                         .foregroundStyle(.white).frame(width: 44, height: 44)
                                         .background(.black.opacity(0.55), in: Circle())
-                                }.accessibilityLabel("Tam ekran")
+                                }.accessibilityLabel(ui("Tam ekran"))
                             }
                         VStack(spacing: 2) {
                             controls
@@ -341,7 +341,7 @@ struct ContentView: View {
         HStack(spacing: 4) {
             Button { model.pause(); home = true } label: {
                 Image(systemName: "house").frame(width: 44, height: 44)
-            }.accessibilityLabel("Ana sayfa")
+            }.accessibilityLabel(ui("Ana sayfa"))
             VStack(alignment: .leading, spacing: 1) {
                 Text(model.subtitleURL?.lastPathComponent ?? "SubForge")
                     .font(.headline).lineLimit(1).truncationMode(.middle)
@@ -351,31 +351,31 @@ struct ContentView: View {
             Button { showStyles = true } label: {
                 Image(systemName: "paintbrush").frame(width: 44, height: 44)
             }
-            .accessibilityLabel("Stiller")
+            .accessibilityLabel(ui("Stiller"))
             Menu {
-                Picker("Görünüm", selection: $appearance) {
-                    Text("Sistem").tag("system")
-                    Text("Açık").tag("light")
-                    Text("Koyu").tag("dark")
+                Picker(ui("Görünüm"), selection: $appearance) {
+                    Text(ui("Sistem")).tag("system")
+                    Text(ui("Açık")).tag("light")
+                    Text(ui("Koyu")).tag("dark")
                 }
             } label: {
                 Image(systemName: "circle.lefthalf.filled").frame(width: 44, height: 44)
             }
-            .accessibilityLabel("Görünüm")
+            .accessibilityLabel(ui("Görünüm"))
             Menu {
-                Button("Yeni .ass") { replaceDocument(new: true) }
-                Button("Altyazı aç") { replaceDocument(new: false) }
-                Button("Video aç") { videoSource = true }
-                if model.hasVideo { Button("Videodan altyazı çıkar") { showTracks = true } }
+                Button(ui("Yeni .ass")) { replaceDocument(new: true) }
+                Button(ui("Altyazı aç")) { replaceDocument(new: false) }
+                Button(ui("Video aç")) { videoSource = true }
+                if model.hasVideo { Button(ui("Videodan altyazı çıkar")) { showTracks = true } }
                 Divider()
-                Button("Kaydet") {
+                Button(ui("Kaydet")) {
                     if model.subtitleURL == nil { export() } else { model.save() }
                 }
-                Button("Farklı kaydet") { export() }
-                Button("SRT dışa aktar") { export(srt: true) }
+                Button(ui("Farklı kaydet")) { export() }
+                Button(ui("SRT dışa aktar")) { export(srt: true) }
                     .disabled(model.document.lines.isEmpty)
             } label: {
-                Label("Dosya", systemImage: model.hasChanges ? "doc.badge.ellipsis" : "doc")
+                Label(ui("Dosya"), systemImage: model.hasChanges ? "doc.badge.ellipsis" : "doc")
                     .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }
         }
@@ -388,12 +388,12 @@ struct ContentView: View {
                     Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
                         .frame(width: 44, height: 44)
                 }
-                .accessibilityLabel(model.isPlaying ? "Duraklat" : "Oynat")
+                .accessibilityLabel(model.isPlaying ? ui("Duraklat") : ui("Oynat"))
                 Slider(value: Binding(
                     get: { Double(model.currentTimeMs) },
                     set: { model.seek(to: Int64($0.rounded())) }
                 ), in: 0...Double(max(1, model.durationMs)))
-                .accessibilityLabel("Zaman çizelgesi")
+                .accessibilityLabel(ui("Zaman çizelgesi"))
                 .accessibilityValue(timecode(model.currentTimeMs))
                 VStack(alignment: .trailing, spacing: 1) {
                     Text(SubtitleLine.timestamp(model.currentTimeMs)).bold()
@@ -404,11 +404,11 @@ struct ContentView: View {
             if model.draft == nil && !fullscreen {
                 HStack(spacing: 10) {
                     Button { videoSource = true } label: {
-                        Label("Video aç", systemImage: "video")
+                        Label(ui("Video aç"), systemImage: "video")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     Button { replaceDocument(new: false) } label: {
-                        Label("Altyazı aç", systemImage: "captions.bubble")
+                        Label(ui("Altyazı aç"), systemImage: "captions.bubble")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }

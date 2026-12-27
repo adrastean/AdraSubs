@@ -21,7 +21,7 @@ struct StylingAssistant: View {
                     Spacer()
                     Button { model.playSelection(from: line.start, to: line.end) } label: {
                         Image(systemName: "play.fill").frame(width: 44, height: 44)
-                    }.accessibilityLabel("Satırı dinle")
+                    }.accessibilityLabel(ui("Satırı dinle"))
                     Button { index += 1 } label: {
                         Image(systemName: "chevron.right").frame(width: 44, height: 44)
                     }.disabled(index + 1 >= lines.count)
@@ -42,11 +42,11 @@ struct StylingAssistant: View {
                 }
             }
         }
-        .navigationTitle("Stil yardımcısı").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Stil ara")
+        .navigationTitle(ui("Stil yardımcısı")).navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: ui("Stil ara"))
         .onDisappear { model.pause() }
         .toolbar {
-            Button("Uygula") {
+            Button(ui("Uygula")) {
                 let script = model.document.editing(Set(assignments.keys)) { line in
                     var updated = line
                     updated.style = assignments[line.id] ?? line.style

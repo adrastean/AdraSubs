@@ -31,12 +31,12 @@ struct TextTools: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Bul", text: $query)
-                    TextField("Değiştir", text: $replacement)
-                    Toggle("Büyük/küçük harf duyarlı", isOn: $exact)
-                    Toggle("ASS etiketlerini atla", isOn: $skipTags)
+                    TextField(ui("Bul"), text: $query)
+                    TextField(ui("Değiştir"), text: $replacement)
+                    Toggle(ui("Büyük/küçük harf duyarlı"), isOn: $exact)
+                    Toggle(ui("ASS etiketlerini atla"), isOn: $skipTags)
                 }
-                Section(selection.isEmpty ? "Tüm satırlar" : "Seçili satırlar") {
+                Section(selection.isEmpty ? ui("Tüm satırlar") : ui("Seçili satırlar")) {
                     let results = matches
                     if !results.isEmpty {
                         let index = min(position, results.count - 1)
@@ -44,23 +44,23 @@ struct TextTools: View {
                             .font(.caption.monospacedDigit())
                         Text(results[index].text)
                         HStack {
-                            Button("Önceki") { position = (index + results.count - 1) % results.count }
+                            Button(ui("Önceki")) { position = (index + results.count - 1) % results.count }
                             Spacer()
-                            Button("Sonraki") { position = (index + 1) % results.count }
+                            Button(ui("Sonraki")) { position = (index + 1) % results.count }
                         }
                         .buttonStyle(.borderless)
-                        Button("Bu satırda değiştir") { replace([results[index].id]) }
-                        Button("Tümünü değiştir") { replace(Set(results.map(\.id))) }
+                        Button(ui("Bu satırda değiştir")) { replace([results[index].id]) }
+                        Button(ui("Tümünü değiştir")) { replace(Set(results.map(\.id))) }
                     } else if !query.isEmpty {
-                        Text("Eşleşme bulunamadı")
+                        Text(ui("Eşleşme bulunamadı"))
                     }
                 }
             }
-            .navigationTitle("Bul ve değiştir")
+            .navigationTitle(ui("Bul ve değiştir"))
             .onChange(of: query) { _ in position = 0 }
             .onChange(of: exact) { _ in position = 0 }
             .onChange(of: skipTags) { _ in position = 0 }
-            .toolbar { Button("Bitti") { dismiss() } }
+            .toolbar { Button(ui("Bitti")) { dismiss() } }
         }
     }
 
@@ -95,24 +95,24 @@ struct TranslationEditor: View {
                         .font(.caption.monospacedDigit())
                     Text(line.text).foregroundStyle(.secondary)
                     Text(ASSOverrides.blocks(line.text)[block].0).font(.headline)
-                    TextField("Çeviri", text: $translation, axis: .vertical)
+                    TextField(ui("Çeviri"), text: $translation, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .focused($focused)
                         .onSubmit { advance() }
                     HStack {
-                        Button("Kopyala") { translation = ASSOverrides.blocks(line.text)[block].0 }
+                        Button(ui("Kopyala")) { translation = ASSOverrides.blocks(line.text)[block].0 }
                         Spacer()
-                        Button("Dinle") { model.playSelection(from: line.start, to: line.end) }
+                        Button(ui("Dinle")) { model.playSelection(from: line.start, to: line.end) }
                         Spacer()
-                        Button("İleri") { advance() }.buttonStyle(.borderedProminent)
+                        Button(ui("İleri")) { advance() }.buttonStyle(.borderedProminent)
                     }
-                    Button("Satırı atla") { open(index + 1) }
+                    Button(ui("Satırı atla")) { open(index + 1) }
                 }
                 Spacer()
             }
             .padding()
-            .navigationTitle("Çeviri")
-            .toolbar { Button("Bitti") { dismiss() } }
+            .navigationTitle(ui("Çeviri"))
+            .toolbar { Button(ui("Bitti")) { dismiss() } }
             .onAppear { open(0) }
             .onDisappear { model.pause() }
         }

@@ -17,6 +17,18 @@ final class LibAssRenderer {
 @main
 struct EditorChecks {
     @MainActor static func main() async throws {
+        let defaults = UserDefaults.standard
+        defaults.set("en", forKey: "interfaceLanguage")
+        precondition(ui("Satır") == "Line" && ui("Stiller") == "Styles")
+        defaults.set("tr", forKey: "interfaceLanguage")
+        precondition(ui("Satır") == "Satır")
+        defaults.removeObject(forKey: "interfaceLanguage")
+        precondition(ASSColor("#12AB34")?.ass == "&H0034AB12")
+        precondition(ASSColor("&H7F34AB12&")?.hex == "#12AB3480")
+        precondition(ASSColor("#12AB3480")?.ass == "&H7F34AB12")
+        precondition(ASSColor("#12345") == nil && ASSColor("#xyzxyz") == nil)
+        let colored = ASSColor("#FF0000")!.applying(to: #"{\clip(0,0,1,1)\c&H000000&\i1}Hi"#)
+        precondition(colored == #"{\c&H0000FF&\1a&H00&\clip(0,0,1,1)\i1}Hi"#)
         let model = PlayerViewModel()
         let line = model.document.lines[0]
         model.edit(line)

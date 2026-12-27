@@ -27,14 +27,14 @@ struct KaraokeEditor: View {
                     }
                     if track.parts.indices.contains(selected) {
                         HStack {
-                            Text("Hece \(selected + 1) / \(track.parts.count)").font(.headline)
+                            Text(ui("Hece \(selected + 1) / \(track.parts.count)", "Syllable \(selected + 1) / \(track.parts.count)")).font(.headline)
                             Spacer()
                             Text(SubtitleLine.timestamp(line.end - line.start)).monospacedDigit()
                         }
                         syllableStrip
                         controls
                     } else {
-                        Text("Önce satıra metin ekleyin.")
+                        Text(ui("Önce satıra metin ekleyin."))
                     }
                 }
                 .padding()
@@ -44,10 +44,10 @@ struct KaraokeEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("İptal") { dismiss() }
+                    Button(ui("İptal")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Uygula") {
+                    Button(ui("Uygula")) {
                         applied = true
                         line.text = track.text
                         dismiss()
@@ -100,23 +100,23 @@ struct KaraokeEditor: View {
         return VStack(spacing: 16) {
             HStack {
                 Button { splitting.toggle() } label: {
-                    Label("Böl", systemImage: "scissors").frame(maxWidth: .infinity, minHeight: 36)
+                    Label(ui("Böl"), systemImage: "scissors").frame(maxWidth: .infinity, minHeight: 36)
                 }.disabled(track.splitPoints(index).isEmpty)
                 Button {
                     track.join(index)
                     splitting = false
                 } label: {
-                    Label("Birleştir", systemImage: "arrow.left.and.right").frame(maxWidth: .infinity, minHeight: 36)
+                    Label(ui("Birleştir"), systemImage: "arrow.left.and.right").frame(maxWidth: .infinity, minHeight: 36)
                 }.disabled(index + 1 >= track.parts.count)
             }.buttonStyle(.bordered)
             if splitting { splitChoices }
-            Picker("Efekt", selection: Binding(get: { effect }, set: { value in
+            Picker(ui("Efekt"), selection: Binding(get: { effect }, set: { value in
                 if track.parts.indices.contains(index) { track.parts[index].effect = value }
             })) {
-                Text("Vurgu").tag("k")
-                Text("Dolgu").tag("kf")
-                Text("Dolgu K").tag("K")
-                Text("Kenar").tag("ko")
+                Text(ui("Vurgu")).tag("k")
+                Text(ui("Dolgu")).tag("kf")
+                Text(ui("Dolgu K")).tag("K")
+                Text(ui("Kenar")).tag("ko")
             }
             .pickerStyle(.segmented)
             if index + 1 < track.parts.count {
@@ -127,7 +127,7 @@ struct KaraokeEditor: View {
                         HStack {
                             boundaryButton(index, -1)
                             Spacer()
-                            Text("Hece · \(track.parts[index].duration * 10) ms").monospacedDigit()
+                            Text(ui("Hece · \(track.parts[index].duration * 10) ms", "Syllable · \(track.parts[index].duration * 10) ms")).monospacedDigit()
                             Spacer()
                             boundaryButton(index, 1)
                         }
@@ -135,7 +135,7 @@ struct KaraokeEditor: View {
                             get: { Double(times[index + 1]) },
                             set: { track.moveBoundary(index + 1, to: Int64($0.rounded())) }
                         ), in: Double(lower)...Double(upper), step: 1)
-                        .accessibilityLabel("Hece bitişi")
+                        .accessibilityLabel(ui("Hece bitişi"))
                     }
                     .padding()
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
@@ -143,20 +143,20 @@ struct KaraokeEditor: View {
             }
             HStack {
                 Button { play(index) } label: {
-                    Label("Hece", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 36)
+                    Label(ui("Hece"), systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 36)
                 }
                 Button { model.playSelection(from: line.start, to: line.end) } label: {
-                    Label("Satır", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 36)
+                    Label(ui("Satır"), systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 36)
                 }
                 Button(action: model.pause) {
                     Image(systemName: "stop.fill").frame(minWidth: 36, minHeight: 36)
-                }.disabled(!model.isPlaying).accessibilityLabel("Durdur")
+                }.disabled(!model.isPlaying).accessibilityLabel(ui("Durdur"))
             }.buttonStyle(.borderedProminent)
         }
     }
 
     private func boundaryButton(_ index: Int, _ direction: Int64) -> some View {
-        NudgeButton(direction: direction, title: "Hece süresi") { step in
+        NudgeButton(direction: direction, title: ui("Hece süresi")) { step in
             guard index + 1 < track.parts.count else { return }
             track.moveBoundary(index + 1, to: track.boundaries[index + 1] + direction * step / 10)
         }.frame(width: 48, height: 48)
