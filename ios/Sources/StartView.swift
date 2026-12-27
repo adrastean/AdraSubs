@@ -9,6 +9,8 @@ struct StartView: View {
     let create: () -> Void
     let subtitles: () -> Void
     let video: () -> Void
+    let storage: String
+    let library: () -> Void
 
     var body: some View {
         ScrollView {
@@ -37,6 +39,9 @@ struct StartView: View {
                     action(ui("Altyazı aç"), ui("ASS veya SRT"), "doc.text", subtitles)
                     Divider().padding(.leading, 62)
                     action(ui("Video aç"), ui("Videodan altyazı çıkar"), "film", video)
+                    Divider().padding(.leading, 62)
+                    action(ui("AdraSubs videolarınız", "Your AdraSubs videos"),
+                           ui("\(storage) yer kaplıyor · Yönet", "\(storage) used · Manage"), "internaldrive", library)
                 }
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                 Button(action: resume) {

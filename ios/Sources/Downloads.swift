@@ -16,9 +16,24 @@ final class Downloads: ObservableObject {
     private var source: Data = Data()
     private var address = ""
 
+    @Published private(set) var videos: [LibraryVideo] = []
+    var storage: String {
+        ByteCountFormatter.string(fromByteCount: videos.reduce(Int64(0)) { $0 + $1.bytes }, countStyle: .file)
+    }
+
+    func delete(_ video: LibraryVideo) {
+        do { try video.delete() } catch { self.error = error.localizedDescription }
+        videos = LibraryVideo.list(in: root)
+    }
+
     init() {
+        videos = LibraryVideo.list(in: root)
         guard let id = UserDefaults.standard.string(forKey: "downloadID"), UUID(uuidString: id) != nil else { return }
         let url = root.appendingPathComponent(id)
+        if FileManager.default.fileExists(atPath: url.appendingPathComponent("completed.json").path) {
+            UserDefaults.standard.removeObject(forKey: "downloadID")
+            return
+        }
         guard let input = try? Data(contentsOf: url.appendingPathComponent("source")) else { return }
         folder = url
         if let saved = String(data: input, encoding: .utf8), saved.hasPrefix("magnet:?") || saved.hasPrefix("http") {
@@ -82,7 +97,25 @@ final class Downloads: ObservableObject {
                 status = current
                 if current.state == "finished" || current.state == "paused" || current.state == "error" {
                     endBackground()
-                    if current.state == "finished" { _ = await engine.pause() }
+                    if current.state == "finished", let folder, !busy {
+                        busy = true
+                        _ = await engine.remove()
+                        self.engine = nil
+                        do {
+                            try LibraryVideo.archive(current.files, in: folder)
+                            videos = LibraryVideo.list(in: root)
+                            UserDefaults.standard.removeObject(forKey: "downloadID")
+                            self.folder = nil
+                            status = nil
+                            link = ""
+                            address = ""
+                            source = Data()
+                            error = ""
+                        } catch {
+                            self.error = ui("Arşive eklenebilecek video bulunamadı.", "No accessible video to archive.")
+                        }
+                        busy = false
+                    }
                     return
                 }
                 try? await Task.sleep(nanoseconds: 750_000_000)
@@ -93,6 +126,7 @@ final class Downloads: ObservableObject {
     func toggle() {
         guard !busy else { return }
         guard let engine else { start(); return }
+        timer?.cancel()
         busy = true
         let resume = status?.state == "paused" || status?.state == "error"
         Task {
@@ -146,50 +180,80 @@ struct DownloadView: View {
     @ObservedObject var downloads: Downloads
     @ObservedObject var model: PlayerViewModel
     @Environment(\.dismiss) private var dismiss
-    let open: (URL) -> Void
+    let open: (LibraryVideo) -> Void
     @State private var importing = false
     @State private var deleting = false
+    @State private var selected: LibraryVideo?
+    @State private var replacing: LibraryVideo?
 
     var body: some View {
         NavigationStack {
             Form {
-                if let folder = downloads.folder {
-                    if let status = downloads.status {
-                        Text(status.name.isEmpty ? ui("Bağlanıyor", "Connecting") : status.name)
-                        ProgressView(value: status.percent, total: 100)
-                        HStack {
-                            Text(String(format: "%.1f%%", status.percent))
-                            Spacer()
-                            Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: status.bytesPerSecond),
-                                                           countStyle: .file) + "/s")
-                        }.monospacedDigit()
-                        if !status.error.isEmpty { Text(status.error).foregroundStyle(.red) }
-                        if status.state == "finished" {
-                            let files = status.files.filter { ["mp4", "mov", "m4v", "mkv"].contains(($0 as NSString).pathExtension.lowercased()) }
-                            if files.isEmpty { Text(ui("Video bulunamadı.", "No video found.")) }
-                            ForEach(files, id: \.self) { file in
+                if !downloads.videos.isEmpty {
+                    Section(ui("Videolarım", "My videos") + " · " + downloads.storage) {
+                        ForEach(downloads.videos) { video in
+                            HStack {
                                 Button {
-                                    open(folder.appendingPathComponent("media").appendingPathComponent(file))
-                                    dismiss()
-                                } label: { Label(file, systemImage: file.lowercased().hasSuffix(".mkv") ? "arrow.triangle.2.circlepath" : "play.circle") }
-                            }
+                                    if model.libraryVideo == nil && model.hasChanges &&
+                                        FileManager.default.fileExists(atPath: video.project.path) {
+                                        replacing = video
+                                    } else { open(video); dismiss() }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(video.url.lastPathComponent).lineLimit(2).truncationMode(.middle)
+                                        Text(ByteCountFormatter.string(fromByteCount: video.bytes, countStyle: .file))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                }
+                                Button(role: .destructive) { selected = video } label: {
+                                    Image(systemName: "trash").frame(width: 44, height: 44)
+                                }.accessibilityLabel(ui("Sil"))
+                            }.buttonStyle(.borderless)
                         }
                     }
-                    if downloads.status?.state != "finished" {
-                        Button(downloads.active ? ui("Duraklat") : ui("Devam et", "Resume")) { downloads.toggle() }
-                            .disabled(downloads.busy || downloads.status?.state == "initializing")
+                }
+                Section("Torrent") {
+                    if downloads.folder != nil {
+                        if let status = downloads.status {
+                            Text(status.name.isEmpty ? ui("Bağlanıyor", "Connecting") : status.name)
+                            ProgressView(value: status.percent, total: 100)
+                            HStack {
+                                Text(String(format: "%.1f%%", status.percent))
+                                Spacer()
+                                Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: status.bytesPerSecond),
+                                                               countStyle: .file) + "/s")
+                            }.monospacedDigit()
+                            if !status.error.isEmpty { Text(status.error).foregroundStyle(.red) }
+                        }
+                        if downloads.status?.state != "finished" {
+                            Button(downloads.active ? ui("Duraklat") : ui("Devam et", "Resume")) { downloads.toggle() }
+                                .disabled(downloads.busy || downloads.status?.state == "initializing")
+                        }
+                        Button(ui("Sil"), role: .destructive) { deleting = true }.disabled(downloads.busy)
+                    } else {
+                        TextField("magnet:?… / https://…", text: $downloads.link, axis: .vertical)
+                            .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        Button(ui("Yapıştır")) { downloads.link = UIPasteboard.general.string ?? "" }
+                        Button(ui("İndir", "Download")) { downloads.start() }.disabled(downloads.link.isEmpty)
+                        Button(ui("Torrent dosyası aç", "Open torrent file")) { importing = true }
                     }
-                    Button(ui("Sil"), role: .destructive) { deleting = true }.disabled(downloads.busy)
-                } else {
-                    TextField("magnet:?… / https://…", text: $downloads.link, axis: .vertical)
-                        .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    Button(ui("Yapıştır")) { downloads.link = UIPasteboard.general.string ?? "" }
-                    Button(ui("İndir", "Download")) { downloads.start() }.disabled(downloads.link.isEmpty)
-                    Button(ui("Torrent dosyası aç", "Open torrent file")) { importing = true }
                 }
                 if !downloads.error.isEmpty { Text(downloads.error).foregroundStyle(.red) }
             }
-            .navigationTitle("Torrent")
+            .navigationTitle(ui("Video arşivi", "Video library"))
+            .alert(ui("Video ve taslağı silinsin mi?", "Delete video and draft?"),
+                   isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { video in
+                Button(ui("Sil"), role: .destructive) {
+                    if model.libraryVideo?.id == video.id { model.closeVideo() }
+                    downloads.delete(video)
+                }
+                Button(ui("İptal"), role: .cancel) {}
+            } message: { Text($0.url.lastPathComponent) }
+            .alert(ui("Kaydedilmemiş değişiklikler silinsin mi?", "Discard unsaved changes?"),
+                   isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }), presenting: replacing) { video in
+                Button(ui("Aç", "Open"), role: .destructive) { open(video); dismiss() }
+                Button(ui("İptal"), role: .cancel) {}
+            }
             .toolbar { Button(ui("Kapat")) { dismiss() } }
             .confirmationDialog(ui("İndirme ve dosyalar silinsin mi?", "Delete download and files?"),
                                 isPresented: $deleting, titleVisibility: .visible) {

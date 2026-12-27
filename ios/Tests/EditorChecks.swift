@@ -17,6 +17,27 @@ final class LibAssRenderer {
 @main
 struct EditorChecks {
     @MainActor static func main() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent(UUID().uuidString)
+        let media = folder.appendingPathComponent("media")
+        try FileManager.default.createDirectory(at: media.appendingPathComponent("Season"), withIntermediateDirectories: true)
+        try Data([1, 2]).write(to: media.appendingPathComponent("Season/1.MKV"))
+        try Data([3]).write(to: media.appendingPathComponent("2.mp4"))
+        precondition(LibraryVideo.list(in: root).isEmpty)
+        try LibraryVideo.archive(["Season/1.MKV", "2.mp4", "readme.txt"], in: folder)
+        let videos = LibraryVideo.list(in: root)
+        precondition(videos.count == 2 && videos.reduce(0) { $0 + $1.bytes } == 3)
+        try videos[0].save(script: "first", position: 410)
+        try videos[1].save(script: "second", position: 820)
+        let firstSession = try videos[0].read()
+        precondition(firstSession?.script == "first" && firstSession?.position == 410)
+        try videos[0].delete()
+        let remaining = LibraryVideo.list(in: root)
+        let secondSession = try remaining.first?.read()
+        precondition(remaining.count == 1 && secondSession?.script == "second" && secondSession?.position == 820)
+        try remaining[0].delete()
+        precondition(!FileManager.default.fileExists(atPath: folder.path))
         let defaults = UserDefaults.standard
         defaults.set("en", forKey: "interfaceLanguage")
         precondition(ui("Satır") == "Line" && ui("Stiller") == "Styles")

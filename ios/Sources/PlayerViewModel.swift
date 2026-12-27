@@ -41,10 +41,18 @@ final class PlayerViewModel: ObservableObject {
     private var recoveryTask: Task<Void, Never>?
     private var template: String { LibAssRenderer.sampleASS.components(separatedBy: "Dialogue:").first ?? "" }
 
+    private(set) var libraryVideo: LibraryVideo?
+    private(set) var restoredVideo = false
+
+    private var editingScript: String {
+        if let draft, draft.isValid { return document.scriptReplacing(draft, with: [draft]) }
+        return document.script
+    }
+
     func autosave() {
         recoveryTask?.cancel()
         guard !offerRecovery else { return }
-        if !hasChanges && draft == nil {
+        if libraryVideo == nil && !hasChanges && draft == nil {
             discardRecovery()
             return
         }
@@ -56,11 +64,11 @@ final class PlayerViewModel: ObservableObject {
 
     func saveRecovery() {
         guard !offerRecovery else { return }
-        let script: String
-        if let draft, draft.isValid {
-            script = document.scriptReplacing(draft, with: [draft])
-        } else {
-            script = document.script
+        let script = editingScript
+        if let libraryVideo {
+            do { try libraryVideo.save(script: script, position: currentTimeMs) }
+            catch { editError = error.localizedDescription }
+            return
         }
         guard script != savedScript else { return }
         do {
@@ -369,6 +377,12 @@ final class PlayerViewModel: ObservableObject {
         isPlaying = false
     }
 
+    func jumpSubtitle(forward: Bool) {
+        let starts = document.lines.lazy.map(\.start).filter { $0 <= self.durationMs }
+        let target = forward ? starts.filter { $0 > self.currentTimeMs }.min() : starts.filter { $0 < self.currentTimeMs }.max()
+        if let target { seek(to: target) }
+    }
+
     func seek(to milliseconds: Int64) {
         currentTimeMs = min(max(0, milliseconds), durationMs)
         if hasVideo {
@@ -440,10 +454,14 @@ final class PlayerViewModel: ObservableObject {
 
     func closeVideo() {
         videoLoad?.cancel()
+        libraryVideo = nil
+        restoredVideo = false
         pause()
         player.replaceCurrentItem(with: nil)
         scopedVideoURL?.stopAccessingSecurityScopedResource()
         scopedVideoURL = nil
+        if let temporaryMovie { try? FileManager.default.removeItem(at: temporaryMovie) }
+        temporaryMovie = nil
         pendingSeek = nil
         videoURL = nil
         hasVideo = false
@@ -452,7 +470,7 @@ final class PlayerViewModel: ObservableObject {
         seek(to: 0)
     }
 
-    func loadVideo(url: URL, temporary: Bool = false) {
+    func loadVideo(url: URL, temporary: Bool = false, video: LibraryVideo? = nil) {
         videoLoad?.cancel()
         statusMessage = ui("Video yükleniyor…")
         videoLoad = Task { [weak self] in
@@ -482,6 +500,23 @@ final class PlayerViewModel: ObservableObject {
                     item.select(nil, in: group)
                 }
                 guard !Task.isCancelled else { return }
+                let session = try video?.read()
+                let previous = self.libraryVideo
+                try previous?.save(script: self.editingScript, position: self.currentTimeMs)
+                if let video {
+                    guard FileManager.default.fileExists(atPath: video.url.path) else { throw CocoaError(.fileNoSuchFile) }
+                    if session != nil || previous != nil || (self.subtitleURL == nil && !self.hasChanges) {
+                        let script = session?.script ?? self.template
+                        guard self.install(SubtitleDocument(script)) else { return }
+                        self.resetHistory()
+                        self.subtitleURL = nil
+                        self.savedScript = self.template
+                    }
+                }
+                self.libraryVideo = video
+                self.restoredVideo = session != nil
+                if video != nil { self.discardRecovery() }
+                self.autosave()
                 self.player.replaceCurrentItem(with: item)
                 self.scopedVideoURL?.stopAccessingSecurityScopedResource()
                 if let old = self.temporaryMovie { try? FileManager.default.removeItem(at: old) }
@@ -494,6 +529,7 @@ final class PlayerViewModel: ObservableObject {
                 self.durationMs = max(1, Int64((duration * 1000).rounded()))
                 self.currentTimeMs = 0
                 self.hasVideo = true
+                if let session { self.seek(to: session.position) }
                 self.statusMessage = ui("Video yüklendi • \(url.lastPathComponent)", "Video loaded • \(url.lastPathComponent)")
                 self.render()
             } catch {

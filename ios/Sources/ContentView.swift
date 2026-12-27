@@ -63,7 +63,8 @@ struct ContentView: View {
                     started = true
                     home = false
                 }, create: { replaceDocument(new: true) },
-                subtitles: { replaceDocument(new: false) }, video: { videoSource = true })
+                subtitles: { replaceDocument(new: false) }, video: { videoSource = true },
+                storage: downloads.storage, library: { showDownloads = true })
             } else if fullscreen {
                 fullPlayer
             } else {
@@ -98,12 +99,12 @@ struct ContentView: View {
         .confirmationDialog(ui("Video aç"), isPresented: $videoSource) {
             Button(ui("Fotoğraflar")) { gallery = true }
             Button(ui("Dosyalar")) { openPicker(video: true) }
-            Button("Torrent") { showDownloads = true }
+            Button(ui("Video arşivi ve torrent", "Video library and torrents")) { showDownloads = true }
         }
         .sheet(isPresented: $showDownloads) {
-            DownloadView(downloads: downloads, model: model) { url in
-                if model.videoURL == url { home = false; showTracks = true }
-                else { openVideo(url) }
+            DownloadView(downloads: downloads, model: model) { video in
+                if model.libraryVideo?.id == video.id { home = false }
+                else { openVideo(video.url, video: video) }
             }
         }
         .photosPicker(isPresented: $gallery, selection: $movie, matching: .videos, preferredItemEncoding: .current)
@@ -131,10 +132,10 @@ struct ContentView: View {
         }
         .onChange(of: model.videoURL) { url in
             if home, url != nil {
-                if !started { model.newDocument() }
+                if !started && model.libraryVideo == nil { model.newDocument() }
                 started = true
                 home = false
-                showTracks = true
+                showTracks = !model.restoredVideo
             }
         }
         .onChange(of: scenePhase) { phase in
@@ -195,15 +196,15 @@ struct ContentView: View {
         }
     }
 
-    private func openVideo(_ url: URL) {
-        guard url.pathExtension.lowercased() == "mkv" else { model.loadVideo(url: url); return }
+    private func openVideo(_ url: URL, video: LibraryVideo? = nil) {
+        guard url.pathExtension.lowercased() == "mkv" else { model.loadVideo(url: url, video: video); return }
         guard conversion == nil else { return }
         conversion = Task {
             defer { conversion = nil }
             do {
                 let output = try await MKVConverter.convert(url)
                 if Task.isCancelled { try? FileManager.default.removeItem(at: output) }
-                else { model.loadVideo(url: output, temporary: true) }
+                else { model.loadVideo(url: output, temporary: true, video: video) }
             } catch {
                 if !Task.isCancelled {
                     model.editError = ui("MKV dönüştürülemedi. Dosyayı ve boş alanı kontrol edin.",
@@ -380,11 +381,11 @@ struct ContentView: View {
 
     private var projectBar: some View {
         HStack(spacing: 4) {
-            Button { model.pause(); home = true } label: {
+            Button { model.pause(); model.saveRecovery(); home = true } label: {
                 Image(systemName: "house").frame(width: 44, height: 44)
             }.accessibilityLabel(ui("Ana sayfa"))
             VStack(alignment: .leading, spacing: 1) {
-                Text(model.subtitleURL?.lastPathComponent ?? "AdraSubs")
+                Text(model.subtitleURL?.lastPathComponent ?? model.libraryVideo?.url.lastPathComponent ?? "AdraSubs")
                     .font(.headline).lineLimit(1).truncationMode(.middle)
                 Text(model.statusMessage).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -428,6 +429,9 @@ struct ContentView: View {
         }
     }
 
+    @State private var jump = false
+    @State private var destination = ""
+
     private var controls: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
@@ -442,11 +446,25 @@ struct ContentView: View {
                 ), in: 0...Double(max(1, model.durationMs)))
                 .accessibilityLabel(ui("Zaman çizelgesi"))
                 .accessibilityValue(timecode(model.currentTimeMs))
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text(SubtitleLine.timestamp(model.currentTimeMs)).bold()
-                    Text(SubtitleLine.timestamp(model.durationMs)).foregroundStyle(.secondary)
+                Menu {
+                    Button(ui("Zamana git", "Jump to time")) { destination = ""; jump = true }
+                    Button(ui("Önceki altyazı", "Previous subtitle")) { model.jumpSubtitle(forward: false) }
+                    Button(ui("Sonraki altyazı", "Next subtitle")) { model.jumpSubtitle(forward: true) }
+                } label: {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(SubtitleLine.timestamp(model.currentTimeMs)).bold()
+                        Text(SubtitleLine.timestamp(model.durationMs)).foregroundStyle(.secondary)
+                    }.font(.caption.monospacedDigit()).frame(minHeight: 44)
                 }
-                .font(.caption.monospacedDigit())
+                .alert(ui("Zamana git", "Jump to time"), isPresented: $jump) {
+                    TextField("90.50 / 0:01:30.50", text: $destination)
+                    Button(ui("Git", "Go")) {
+                        if let time = SubtitleLine.enteredSeconds(destination) ?? SubtitleLine.milliseconds(destination),
+                           time <= model.durationMs { model.seek(to: time) }
+                        else { model.editError = ui("Geçersiz zaman", "Invalid time") }
+                    }
+                    Button(ui("İptal"), role: .cancel) {}
+                }
             }
             if model.draft == nil && !fullscreen {
                 HStack(spacing: 10) {
@@ -479,6 +497,7 @@ struct ContentView: View {
     }
 
     private func replaceConfirmed() {
+        if home && model.libraryVideo != nil { model.closeVideo() }
         if creatingNew { model.newDocument(); started = true; home = false } else { openPicker(video: false) }
     }
 
