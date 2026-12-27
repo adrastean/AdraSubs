@@ -7,6 +7,7 @@ struct TextTools: View {
     @State private var query = ""
     @State private var replacement = ""
     @State private var exact = false
+    @State private var regex = false
     @State private var skipTags = true
     @State private var position = 0
 
@@ -20,10 +21,22 @@ struct TextTools: View {
         skipTags ? ASSOverrides.blocks(text) : [(text, false)]
     }
 
+    private var expression: NSRegularExpression? {
+        guard regex, !query.isEmpty else { return nil }
+        return try? NSRegularExpression(pattern: query, options: exact ? [] : .caseInsensitive)
+    }
+
     private var matches: [SubtitleLine] {
-        guard !query.isEmpty else { return [] }
+        let pattern = expression
+        guard !query.isEmpty, !regex || pattern != nil else { return [] }
         return lines.filter { line in
-            blocks(line.text).contains { !$0.1 && $0.0.range(of: query, options: options) != nil }
+            blocks(line.text).contains { text, isTag in
+                if isTag { return false }
+                if let pattern {
+                    return pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+                }
+                return text.range(of: query, options: options) != nil
+            }
         }
     }
 
@@ -34,6 +47,7 @@ struct TextTools: View {
                     TextField(ui("Bul"), text: $query)
                     TextField(ui("Değiştir"), text: $replacement)
                     Toggle(ui("Büyük/küçük harf duyarlı"), isOn: $exact)
+                    Toggle(ui("Düzenli ifade"), isOn: $regex)
                     Toggle(ui("ASS etiketlerini atla"), isOn: $skipTags)
                 }
                 Section(selection.isEmpty ? ui("Tüm satırlar") : ui("Seçili satırlar")) {
@@ -52,12 +66,13 @@ struct TextTools: View {
                         Button(ui("Bu satırda değiştir")) { replace([results[index].id]) }
                         Button(ui("Tümünü değiştir")) { replace(Set(results.map(\.id))) }
                     } else if !query.isEmpty {
-                        Text(ui("Eşleşme bulunamadı"))
+                        Text(regex && expression == nil ? ui("Düzenli ifadeyi kontrol edin.") : ui("Eşleşme bulunamadı"))
                     }
                 }
             }
             .navigationTitle(ui("Bul ve değiştir"))
             .onChange(of: query) { _ in position = 0 }
+            .onChange(of: regex) { _ in position = 0 }
             .onChange(of: exact) { _ in position = 0 }
             .onChange(of: skipTags) { _ in position = 0 }
             .toolbar { Button(ui("Bitti")) { dismiss() } }
@@ -65,10 +80,17 @@ struct TextTools: View {
     }
 
     private func replace(_ ids: Set<Int>) {
+        let pattern = expression
+        guard !regex || pattern != nil else { return }
         let script = model.document.editing(ids) { line in
             var updated = line
             updated.text = blocks(line.text).map { part, isTag in
-                isTag ? "{" + part + "}" : part.replacingOccurrences(of: query, with: replacement, options: options)
+                if isTag { return "{" + part + "}" }
+                if let pattern {
+                    return pattern.stringByReplacingMatches(in: part, range: NSRange(part.startIndex..., in: part),
+                                                            withTemplate: replacement)
+                }
+                return part.replacingOccurrences(of: query, with: replacement, options: options)
             }.joined()
             return [updated]
         }

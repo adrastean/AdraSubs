@@ -38,6 +38,22 @@ struct SubtitleDocumentChecks {
         precondition(styled.formatState("b", line: formatted) == .on)
         precondition(formatted.text == #"{\b1\bord2}A{\r\b1\t(\b0)}B"#)
         precondition(document.script == source && document.lines.count == 2)
+        let commented = SubtitleDocument(document.commenting([document.lines[0].id]))
+        precondition(commented.lines.count == 1 && commented.comments.count == 2)
+        precondition(commented.commenting([document.lines[0].id], restore: true) == source)
+        let updatedInfo = SubtitleDocument(document.updatingInfo(["Title": "Film", "WrapStyle": "3"]))
+        precondition(updatedInfo.info("Title") == "Film" && updatedInfo.info("WrapStyle") == "3")
+        precondition(updatedInfo.lines.map(\.text) == document.lines.map(\.text))
+        let reversed = SubtitleDocument(source.replacingOccurrences(of: "0:00:01.00,0:00:02.00", with: "0:00:05.00,0:00:06.00"))
+        let sorted = SubtitleDocument(reversed.sortedLines(by: "start", selection: []))
+        precondition(sorted.lines.map(\.start) == [2000, 5000] && sorted.comments == document.comments)
+        precondition(document.overlappingLines.isEmpty)
+        let overlapping = SubtitleDocument(source.replacingOccurrences(of: "0:00:01.00,0:00:02.00", with: "0:00:01.00,0:00:03.00"))
+        precondition(overlapping.overlappingLines == Set(document.lines.map(\.id)))
+        precondition(reversed.sortedLines(by: "start", selection: [reversed.lines[0].id]) == reversed.script)
+        let tagged = #"İlk{\fn🖊}ışık\Nson"#
+        let masked = ASSOverrides.spellText(tagged)
+        precondition(masked.utf16.count == tagged.utf16.count && !masked.contains("fn") && masked.hasSuffix("  son"))
         var edited = document.lines[0]
         edited.start = 1130
         edited.text = "Merhaba, dünya"

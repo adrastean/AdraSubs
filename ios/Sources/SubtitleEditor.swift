@@ -14,6 +14,9 @@ struct SubtitleEditor: View {
     @State private var showKaraoke = false
     @State private var showStyle = false
     @State private var showColor = false
+    @State private var showComments = false
+    @State private var showSpelling = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var selecting = false
     @State private var selected: Set<Int> = []
     @State private var showFind = false
@@ -47,7 +50,25 @@ struct SubtitleEditor: View {
                                 Button(ui("Tümünü seç")) { selected = Set(model.document.lines.map(\.id)) }
                             }
                             Button(ui("Koşula göre seç")) { showSelection = true }
+                            Button(ui("Çakışanları seç", "Select overlaps")) {
+                                selected = model.document.overlappingLines
+                                selecting = !selected.isEmpty
+                                if selected.isEmpty { model.statusMessage = ui("Çakışma yok", "No overlaps") }
+                            }
                             Button(ui("Bul ve değiştir")) { showFind = true }
+                            Button(ui("Yazım denetimi")) { showSpelling = true }
+                            Menu(ui("Satırları sırala")) {
+                                ForEach(["start", "end", "layer", "style", "name", "effect"], id: \.self) { key in
+                                    let titles = ["start": "Başlangıç", "end": "Bitiş", "layer": "Katman",
+                                                  "style": "Stil", "name": "Oyuncu", "effect": "Efekt"]
+                                    Button(ui(titles[key] ?? key)) {
+                                        model.commitEdit(model.document.sortedLines(by: key, selection: selected))
+                                    }
+                                }
+                            }
+                            if !model.document.comments.isEmpty {
+                                Button(ui("Yorumlar")) { showComments = true }
+                            }
                             Button(ui("Çeviri yardımcısı")) {
                                 translationLines = model.document.lines.filter { selected.isEmpty || selected.contains($0.id) }
                                 showTranslation = true
@@ -72,12 +93,13 @@ struct SubtitleEditor: View {
                                     }
                                 }
                                 Button(ui("Çoğalt")) { batch { [$0, $0] } }
+                                Button(ui("Yoruma dönüştür")) { model.commitEdit(model.document.commenting(selected)) }
                                 Button(ui("Sil"), role: .destructive) { confirmBatchDelete = true }
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
                         }
-                        .disabled(model.document.lines.isEmpty)
+                        .disabled(model.document.lines.isEmpty && model.document.comments.isEmpty)
                         .accessibilityLabel(ui("Satır araçları"))
                         if !selecting {
                             Button(action: model.undo) {
@@ -119,11 +141,15 @@ struct SubtitleEditor: View {
                 }
             }
         }
+        .animation(reduced ? nil : .easeInOut(duration: 0.2), value: selecting)
+        .animation(reduced ? nil : .easeOut(duration: 0.16), value: selected)
         .onChange(of: model.document.script) { _ in
             selected.removeAll()
             selecting = false
         }
         .sheet(isPresented: $showFind) { TextTools(model: model, selection: selected) }
+        .sheet(isPresented: $showComments) { CommentsView(model: model) }
+        .sheet(isPresented: $showSpelling) { SpellChecker(model: model, selection: selected) }
         .sheet(isPresented: $showTiming) { TimingEditor(model: model, selection: selected) }
         .sheet(isPresented: $showSelection) {
             LineSelection(document: model.document, selection: $selected)
@@ -224,6 +250,10 @@ struct SubtitleEditor: View {
                     let nextLine = model.document.lines.dropFirst(existing + 1).first
                     Menu {
                         Button(ui("Çoğalt")) { model.apply([item, item]) }
+                        Button(ui("Yoruma dönüştür")) {
+                            let updated = SubtitleDocument(model.document.scriptReplacing(item, with: [item]))
+                            model.commitEdit(updated.commenting([item.id]))
+                        }.disabled(!item.isValid)
                         Button(ui("Oynatma konumunda böl")) {
                             var first = item
                             var second = item
@@ -271,6 +301,9 @@ struct SubtitleEditor: View {
                 Menu(ui("Etiket")) {
                     Button(ui("Renk kodu")) { showColor = true }
                     Button(ui("Satır sonu")) { line.wrappedValue.text += "\\N" }
+                    Button(ui("Etiketleri temizle")) {
+                        line.wrappedValue.text = ASSOverrides.blocks(item.text).filter { !$0.1 }.map { $0.0 }.joined()
+                    }
                     Button(ui("Solma")) { line.wrappedValue.text = "{\\fad(300,300)}" + line.wrappedValue.text }
                     Button(ui("Üstte")) { line.wrappedValue.text = "{\\an8}" + line.wrappedValue.text }
                     Button(ui("Ortada")) { line.wrappedValue.text = "{\\an5}" + line.wrappedValue.text }
@@ -286,7 +319,10 @@ struct SubtitleEditor: View {
             if item.end <= item.start {
                 Text(ui("Bitiş, başlangıçtan sonra olmalı.")).foregroundStyle(.red)
             } else {
-                Text(ui("Süre  \(SubtitleLine.timestamp(item.end - item.start))", "Duration  \(SubtitleLine.timestamp(item.end - item.start))"))
+                let length = ASSOverrides.spellText(item.text).filter { !$0.isWhitespace }.count
+                let speed = Double(length) * 1000 / Double(item.end - item.start)
+                let rate = String(format: "%.1f", speed)
+                Text(ui("Süre  \(SubtitleLine.timestamp(item.end - item.start)) · \(rate) karakter/sn", "Duration  \(SubtitleLine.timestamp(item.end - item.start)) · \(rate) CPS"))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
             HStack {
@@ -376,6 +412,7 @@ struct SubtitleEditor: View {
                 }
         }
         .accessibilityLabel(label)
+        .animation(reduced ? nil : .easeInOut(duration: 0.16), value: state)
         .accessibilityValue(state == .on ? ui("Açık", "On") : state == .mixed ? ui("Kısmen") : ui("Kapalı"))
     }
 }

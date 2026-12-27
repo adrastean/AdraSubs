@@ -48,6 +48,7 @@ struct ContentView: View {
     @State private var confirmDiscard = false
     @State private var creatingNew = false
     @State private var showStyles = false
+    @State private var showProperties = false
     @State private var visual = false
     @State private var tool: VisualTool = .position
     @State private var beforeVisual = ""
@@ -127,6 +128,7 @@ struct ContentView: View {
             Text(ui("Son düzenlemeleri yeni bir ASS belgesi olarak açabilirsiniz."))
         }
         .sheet(isPresented: $showStyles) { StyleManager(model: model) }
+        .sheet(isPresented: $showProperties) { ProjectProperties(model: model) }
         .confirmationDialog(ui("Kaydedilmemiş değişiklikler var"), isPresented: $confirmDiscard,
                             titleVisibility: .visible) {
             Button(ui("Değişiklikleri bırak"), role: .destructive) { replaceConfirmed() }
@@ -364,6 +366,7 @@ struct ContentView: View {
             .accessibilityLabel(ui("Görünüm"))
             Menu {
                 Button(ui("Yeni .ass")) { replaceDocument(new: true) }
+                Button(ui("Proje bilgileri")) { showProperties = true }
                 Button(ui("Altyazı aç")) { replaceDocument(new: false) }
                 Button(ui("Video aç")) { videoSource = true }
                 if model.hasVideo { Button(ui("Videodan altyazı çıkar")) { showTracks = true } }

@@ -46,6 +46,7 @@ struct SubtitleDocument {
     private var columns = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"]
     private var insertion: Int?
     private(set) var lines: [SubtitleLine] = []
+    private(set) var comments: [Int: String] = [:]
     private(set) var styles: [String] = []
     private var styleColumns = "name,fontname,fontsize,primarycolour,secondarycolour,outlinecolour,backcolour,bold,italic,underline,strikeout,scalex,scaley,spacing,angle,borderstyle,outline,shadow,alignment,marginl,marginr,marginv,encoding".components(separatedBy: ",")
     private var styleRows: [String: Int] = [:]
@@ -84,7 +85,7 @@ struct SubtitleDocument {
                 }
                 columns = names
                 insertion = index + 1
-            } else if key == "dialogue" {
+            } else if key == "dialogue" || key == "comment" {
                 insertion = index + 1
                 let fields = payload.split(separator: ",", maxSplits: columns.count - 1,
                                            omittingEmptySubsequences: false).map(String.init)
@@ -92,6 +93,10 @@ struct SubtitleDocument {
                 let values = Dictionary(uniqueKeysWithValues: zip(columns, fields))
                 guard let start = SubtitleLine.milliseconds(values["start"] ?? ""),
                       let end = SubtitleLine.milliseconds(values["end"] ?? "") else { continue }
+                if key == "comment" {
+                    comments[index] = fields.last ?? ""
+                    continue
+                }
                 lines.append(SubtitleLine(id: index, start: start, end: end, text: fields.last ?? "",
                                           style: values["style"] ?? "Default",
                                           layer: Int(values["layer"] ?? "") ?? 0, fields: fields))
@@ -100,6 +105,82 @@ struct SubtitleDocument {
     }
 
     var script: String { source.joined(separator: newline) }
+
+    func commenting(_ ids: Set<Int>, restore: Bool = false) -> String {
+        var rows = source
+        let allowed = restore ? Set(comments.keys) : Set(lines.map(\.id))
+        for id in ids.intersection(allowed) {
+            rows[id] = (restore ? "Dialogue" : "Comment") + rows[id].drop(while: { $0 != ":" })
+        }
+        return rows.joined(separator: newline)
+    }
+
+    func sortedLines(by key: String, selection: Set<Int>) -> String {
+        let targets = lines.filter { selection.isEmpty || selection.contains($0.id) }
+        let sorted = targets.sorted { a, b in
+            switch key {
+            case "start": return a.start < b.start
+            case "end": return a.end < b.end
+            case "layer": return a.layer < b.layer
+            default:
+                return (field(key, in: a) ?? "").localizedStandardCompare(field(key, in: b) ?? "") == .orderedAscending
+            }
+        }
+        var rows = source
+        for (target, line) in zip(targets, sorted) { rows[target.id] = source[line.id] }
+        return rows.joined(separator: newline)
+    }
+
+    var overlappingLines: Set<Int> {
+        var ids: Set<Int> = []
+        var longest: SubtitleLine?
+        for line in lines.sorted(by: { $0.start < $1.start }) where line.end > line.start {
+            if let prior = longest, line.start < prior.end {
+                ids.insert(prior.id)
+                ids.insert(line.id)
+            }
+            if line.end > (longest?.end ?? 0) { longest = line }
+        }
+        return ids
+    }
+
+    private var infoRange: Range<Int>? {
+        let trim = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{FEFF}"))
+        guard let start = source.firstIndex(where: {
+            $0.trimmingCharacters(in: trim).lowercased() == "[script info]"
+        }) else { return nil }
+        let end = source[(start + 1)...].firstIndex { $0.trimmingCharacters(in: trim).hasPrefix("[") }
+        return (start + 1)..<(end ?? source.count)
+    }
+
+    func info(_ key: String) -> String? {
+        guard let range = infoRange else { return nil }
+        for row in source[range] {
+            let pair = row.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            if pair.count == 2 && pair[0].trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(key) == .orderedSame {
+                return pair[1].trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return nil
+    }
+
+    func updatingInfo(_ changes: [String: String]) -> String {
+        var rows = source
+        let range = infoRange ?? (0..<0)
+        var additions: [String] = []
+        if infoRange == nil { additions.append("[Script Info]") }
+        for key in changes.keys.sorted() {
+            guard let value = changes[key], !value.contains(where: \.isNewline) else { continue }
+            let updated = key + ": " + value
+            if let index = range.first(where: {
+                source[$0].trimmingCharacters(in: .whitespaces).lowercased().hasPrefix(key.lowercased() + ":")
+            }) {
+                rows[index] = updated
+            } else { additions.append(updated) }
+        }
+        rows.insert(contentsOf: additions, at: range.lowerBound)
+        return rows.joined(separator: newline)
+    }
 
     func field(_ name: String, in line: SubtitleLine) -> String? {
         guard let index = columns.firstIndex(of: name), index < line.fields.count else { return nil }

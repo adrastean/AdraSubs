@@ -1,6 +1,15 @@
 import Foundation
 
 enum ASSOverrides {
+    // UITextChecker returns UTF-16 offsets. Mask markup without shifting the original text.
+    static func spellText(_ text: String) -> String {
+        blocks(text).map { part, tag in
+            if tag { return String(repeating: " ", count: part.utf16.count + 2) }
+            return part.replacingOccurrences(of: "\\N", with: "  ")
+                .replacingOccurrences(of: "\\n", with: "  ").replacingOccurrences(of: "\\h", with: "  ")
+        }.joined()
+    }
+
     // Split only at top-level tags. Animated tags inside \t(...) belong to the transform.
     static func tokens(_ block: String) -> [String] {
         var parts: [String] = []
