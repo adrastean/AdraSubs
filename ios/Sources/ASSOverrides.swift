@@ -78,7 +78,7 @@ extension SubtitleDocument {
         if width == 0 && height == 0 { return CGSize(width: 384, height: 288) }
         if width == 0 { width = height == 1024 ? 1280 : height * 4 / 3 }
         if height == 0 { height = width == 1280 ? 1024 : width * 3 / 4 }
-        return CGSize(width: max(1, width), height: max(1, height))
+        return CGSize(width: CGFloat(max(1, width)), height: CGFloat(max(1, height)))
     }
 
     func anchor(for line: SubtitleLine) -> CGPoint {
