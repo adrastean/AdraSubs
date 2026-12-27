@@ -1,5 +1,7 @@
 uniffi::setup_scaffolding!();
 
+mod automation;
+
 #[uniffi::export]
 pub fn engine_greeting() -> String {
     "SubForge Rust Çekirdeği Aktif (UniFFI OK)".to_string()
