@@ -26,7 +26,7 @@ struct StartView: View {
                             Label(language.uppercased(), systemImage: "globe").frame(minHeight: 44)
                         }.accessibilityLabel(ui("Dil"))
                     }
-                    Text("SubForge").font(.largeTitle.bold())
+                    Text("AdraSubs").font(.largeTitle.bold())
                     Text(ui("Altyazı stüdyosu")).foregroundStyle(.secondary)
                 }.padding(.vertical, 24)
                 Button(action: create) {

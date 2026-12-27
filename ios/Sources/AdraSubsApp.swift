@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct SubForgeApp: App {
+struct AdraSubsApp: App {
     init() { FontLibrary.registerAll() }
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage("interfaceLanguage") private var language = ""
@@ -12,7 +12,7 @@ struct SubForgeApp: App {
                 if language.isEmpty {
                     VStack(spacing: 24) {
                         Image(systemName: "captions.bubble.fill").font(.system(size: 52)).foregroundStyle(.indigo)
-                        Text("SubForge").font(.largeTitle.bold())
+                        Text("AdraSubs").font(.largeTitle.bold())
                         Text("Dil seçin · Choose your language").foregroundStyle(.secondary)
                         ForEach(["tr", "en"], id: \.self) { code in
                             Button { language = code } label: {

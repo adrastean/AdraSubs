@@ -37,6 +37,8 @@ struct ContentView: View {
     @State private var showTracks = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var videoSource = false
+    @StateObject private var downloads = Downloads()
+    @State private var showDownloads = false
     @State private var gallery = false
     @State private var movie: PhotosPickerItem?
     @State private var importingMovie = false
@@ -86,6 +88,13 @@ struct ContentView: View {
         .confirmationDialog(ui("Video aç"), isPresented: $videoSource) {
             Button(ui("Fotoğraflar")) { gallery = true }
             Button(ui("Dosyalar")) { openPicker(video: true) }
+            Button("Torrent") { showDownloads = true }
+        }
+        .sheet(isPresented: $showDownloads) {
+            DownloadView(downloads: downloads, model: model) { url in
+                if model.videoURL == url { home = false; showTracks = true }
+                else { model.loadVideo(url: url) }
+            }
         }
         .photosPicker(isPresented: $gallery, selection: $movie, matching: .videos, preferredItemEncoding: .current)
         .task(id: movie) {
@@ -120,6 +129,8 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active { model.saveRecovery() }
+            if phase == .background { downloads.protect() }
+            if phase == .active { downloads.endBackground() }
         }
         .alert(ui("Otomatik kayıt bulundu"), isPresented: $model.offerRecovery) {
             Button(ui("Kurtar")) { model.recover(); started = true; home = false }
@@ -136,7 +147,7 @@ struct ContentView: View {
         }
         .fileExporter(isPresented: $showExporter, document: exportFile,
                       contentType: exportingSRT ? ASSFile.srt : ASSFile.type,
-                      defaultFilename: exportingSRT ? "SubForge.srt" : model.subtitleURL?.lastPathComponent ?? "SubForge.ass") { result in
+                      defaultFilename: exportingSRT ? "AdraSubs.srt" : model.subtitleURL?.lastPathComponent ?? "AdraSubs.ass") { result in
             switch result {
             case .success(let url):
                 if exportingSRT {
@@ -345,11 +356,16 @@ struct ContentView: View {
                 Image(systemName: "house").frame(width: 44, height: 44)
             }.accessibilityLabel(ui("Ana sayfa"))
             VStack(alignment: .leading, spacing: 1) {
-                Text(model.subtitleURL?.lastPathComponent ?? "SubForge")
+                Text(model.subtitleURL?.lastPathComponent ?? "AdraSubs")
                     .font(.headline).lineLimit(1).truncationMode(.middle)
                 Text(model.statusMessage).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
+            if downloads.folder != nil {
+                Button { showDownloads = true } label: {
+                    Image(systemName: "arrow.down.circle").frame(width: 40, height: 44)
+                }.accessibilityLabel("Torrent")
+            }
             Button { showStyles = true } label: {
                 Image(systemName: "paintbrush").frame(width: 44, height: 44)
             }

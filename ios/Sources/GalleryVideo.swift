@@ -9,7 +9,7 @@ struct GalleryVideo: Transferable {
         FileRepresentation(importedContentType: .movie) { received in
             // Photos owns the provider URL only for this callback.
             let destination = FileManager.default.temporaryDirectory
-                .appendingPathComponent("SubForge-\(UUID().uuidString)")
+                .appendingPathComponent("AdraSubs-\(UUID().uuidString)")
                 .appendingPathExtension(received.file.pathExtension)
             try FileManager.default.copyItem(at: received.file, to: destination)
             return GalleryVideo(url: destination)

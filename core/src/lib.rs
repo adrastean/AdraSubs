@@ -5,7 +5,7 @@ mod torrent;
 
 #[uniffi::export]
 pub fn engine_greeting() -> String {
-    "SubForge Rust Çekirdeği Aktif (UniFFI OK)".to_string()
+    "AdraSubs Rust Çekirdeği Aktif (UniFFI OK)".to_string()
 }
 
 #[uniffi::export]

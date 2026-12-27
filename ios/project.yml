@@ -1,4 +1,4 @@
-name: SubForge
+name: AdraSubs
 options:
   bundleIdPrefix: com.proflightdesign
   deploymentTarget:
@@ -6,7 +6,7 @@ options:
   xcodeVersion: "15.0"
 
 targets:
-  SubForge:
+  AdraSubs:
     type: application
     platform: iOS
     sources:
@@ -25,6 +25,18 @@ targets:
       - sdk: AVFoundation.framework
       - sdk: CoreGraphics.framework
       - sdk: UniformTypeIdentifiers.framework
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: AdraSubs
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.proflightdesign.subforge
@@ -37,21 +49,16 @@ targets:
         SWIFT_INCLUDE_PATHS: "$(inherited) $(BUILT_PRODUCTS_DIR)/include $(BUILT_PRODUCTS_DIR)/include/LibAss"
         OTHER_LDFLAGS: "$(inherited) -lc++ -lz -liconv"
         ENABLE_BITCODE: NO
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: SubForge
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UIFileSharingEnabled: YES
-        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""
         DEVELOPMENT_TEAM: ""
 
 schemes:
-  SubForge:
+  AdraSubs:
     build:
       targets:
-        SubForge: all
+        AdraSubs: all
     archive:
       config: Release

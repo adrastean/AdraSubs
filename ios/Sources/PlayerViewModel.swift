@@ -32,7 +32,12 @@ final class PlayerViewModel: ObservableObject {
     private var savedScript = LibAssRenderer.sampleASS
     var hasChanges: Bool { document.script != savedScript }
     @Published var offerRecovery = false
-    private let recoveryURL = URL.applicationSupportDirectory.appendingPathComponent("SubForge-Recovery.ass")
+    private let recoveryURL: URL = {
+        let directory = URL.applicationSupportDirectory
+        let old = directory.appendingPathComponent("SubForge-Recovery.ass")
+        let current = directory.appendingPathComponent("AdraSubs-Recovery.ass")
+        return FileManager.default.fileExists(atPath: old.path) ? old : current
+    }()
     private var recoveryTask: Task<Void, Never>?
     private var template: String { LibAssRenderer.sampleASS.components(separatedBy: "Dialogue:").first ?? "" }
 
@@ -336,6 +341,11 @@ final class PlayerViewModel: ObservableObject {
         if currentTimeMs >= durationMs { seek(to: 0) }
         isPlaying = true
         if hasVideo {
+            #if os(iOS)
+            let audio = AVAudioSession.sharedInstance()
+            try? audio.setCategory(.playback, mode: .moviePlayback)
+            try? audio.setActive(true)
+            #endif
             player.play()
         } else {
             startTime = CACurrentMediaTime() - Double(currentTimeMs) / 1000
@@ -351,6 +361,9 @@ final class PlayerViewModel: ObservableObject {
         playbackEnd = nil
         looping = false
         player.pause()
+        #if os(iOS)
+        if hasVideo { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        #endif
         timer?.invalidate()
         timer = nil
         isPlaying = false
@@ -424,6 +437,20 @@ final class PlayerViewModel: ObservableObject {
     }
 
     var subtitleTemplate: String { template }
+
+    func closeVideo() {
+        videoLoad?.cancel()
+        pause()
+        player.replaceCurrentItem(with: nil)
+        scopedVideoURL?.stopAccessingSecurityScopedResource()
+        scopedVideoURL = nil
+        pendingSeek = nil
+        videoURL = nil
+        hasVideo = false
+        aspectRatio = 16 / 9
+        durationMs = max(15_000, document.lines.map(\.end).max() ?? 0)
+        seek(to: 0)
+    }
 
     func loadVideo(url: URL, temporary: Bool = false) {
         videoLoad?.cancel()

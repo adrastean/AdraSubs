@@ -1,4 +1,4 @@
-name: SubForge iOS
+name: AdraSubs iOS
 
 on:
   push:
@@ -90,8 +90,8 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build \
-            -project ios/SubForge.xcodeproj \
-            -scheme SubForge \
+            -project ios/AdraSubs.xcodeproj \
+            -scheme AdraSubs \
             -configuration Release \
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
@@ -107,15 +107,23 @@ jobs:
 
       - name: IPA paketini oluştur
         run: |
-          rm -rf build/Payload build/SubForge-unsigned.ipa
+          rm -rf build/Payload build/AdraSubs-unsigned.ipa
           mkdir -p build/Payload
-          cp -R build/DerivedData/Build/Products/Release-iphoneos/SubForge.app build/Payload/
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/AdraSubs.app build/Payload/
+          python3 - <<'PY'
+          import plistlib, pathlib
+          app = pathlib.Path("build/Payload/AdraSubs.app")
+          info = plistlib.loads((app / "Info.plist").read_bytes())
+          assert info["CFBundleDisplayName"] == "AdraSubs"
+          assert "audio" in info["UIBackgroundModes"]
+          assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"] == "AppIcon"
+          PY
           python3 - <<'PY'
           import pathlib, unicodedata, zipfile
           def normalized(name):
               return unicodedata.normalize('NFC', name)
           root = pathlib.Path('ios/Fonts')
-          ipa = 'build/SubForge-unsigned.ipa'
+          ipa = 'build/AdraSubs-unsigned.ipa'
           with zipfile.ZipFile(ipa, 'w', zipfile.ZIP_DEFLATED) as archive:
               for item in pathlib.Path('build/Payload').rglob('*'):
                   archive.write(item, normalized(str(item.relative_to('build'))))
@@ -125,15 +133,15 @@ jobs:
               if len(files) < 269:
                   raise SystemExit('Missing font sources')
               for file in files:
-                  path = normalized('Payload/SubForge.app/Fonts/' + str(file.relative_to(root)))
+                  path = normalized('Payload/AdraSubs.app/Fonts/' + str(file.relative_to(root)))
                   if path not in entries or archive.read(entries[path]) != file.read_bytes():
                       print(f'::error::Missing or different font {path}')
                       raise SystemExit(1)
           PY
-          ls -lh build/SubForge-unsigned.ipa
+          ls -lh build/AdraSubs-unsigned.ipa
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SubForge-unsigned-ipa
-          path: build/SubForge-unsigned.ipa
+          name: AdraSubs-unsigned-ipa
+          path: build/AdraSubs-unsigned.ipa
           if-no-files-found: error

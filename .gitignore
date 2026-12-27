@@ -2,5 +2,6 @@ core/target/
 ios/Generated/
 ios/Frameworks/
 ios/*.xcodeproj/
+ios/Info.plist
 build/
 .DS_Store
