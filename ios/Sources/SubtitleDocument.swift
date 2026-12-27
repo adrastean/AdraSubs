@@ -106,9 +106,9 @@ struct SubtitleDocument {
             if let regex {
                 match = regex.firstMatch(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)) != nil
             } else if mode == "exact" {
-                match = text.compare(query, options: options) == .orderedSame
+                match = text.compare(query, options: options, locale: .current) == .orderedSame
             } else {
-                match = text.range(of: query, options: options) != nil
+                match = text.range(of: query, options: options, locale: .current) != nil
             }
             return match != inverted ? line.id : nil
         })

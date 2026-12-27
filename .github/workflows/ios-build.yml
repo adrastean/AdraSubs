@@ -22,7 +22,11 @@ jobs:
             grep 'error:' "$RUNNER_TEMP/check-errors" | sed 's/^/::error::/'
             exit 1
           fi
-          "$RUNNER_TEMP/ass-checks" || { echo "::error::ASS checks failed"; exit 1; }
+          "$RUNNER_TEMP/ass-checks" 2>"$RUNNER_TEMP/check-errors" || {
+            cat "$RUNNER_TEMP/check-errors"
+            head -n 3 "$RUNNER_TEMP/check-errors" | sed 's/^/::error::/'
+            exit 1
+          }
 
       - uses: dtolnay/rust-toolchain@stable
         with:

@@ -84,7 +84,7 @@ struct SubtitleDocumentChecks {
         precondition(snapped.lines[0].start == 1040)
         let matching = try document.matching("A", field: "name", mode: "exact", caseSensitive: true, inverted: false)
         precondition(matching == [document.lines[0].id])
-        let regex = try document.matching("ikinci$", field: "text", mode: "regex", caseSensitive: false, inverted: false)
+        let regex = try document.matching("[İi]kinci$", field: "text", mode: "regex", caseSensitive: false, inverted: false)
         precondition(regex == selected)
         let pasted = SubtitleDocument(document.pasteOver(selected, input: document.copiedRows(matching), keys: ["text"])!)
         precondition(pasted.lines[1].text == document.lines[0].text && pasted.lines[1].start == 2000)
