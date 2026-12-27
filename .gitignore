@@ -1,0 +1,6 @@
+core/target/
+ios/Generated/
+ios/Frameworks/
+ios/*.xcodeproj/
+build/
+.DS_Store

@@ -1,0 +1,66 @@
+name: SubForge iOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Araçları kontrol et
+        run: |
+          rustc --version
+          cargo --version
+          xcodebuild -version
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+
+      - name: Rust, UniFFI ve XCFramework derle
+        run: bash scripts/build-rust-ios.sh
+
+      - name: Xcode projesini üret
+        run: cd ios && xcodegen generate
+
+      - name: İmzasız iPhone uygulamasını derle
+        run: |
+          xcodebuild build \
+            -project ios/SubForge.xcodeproj \
+            -scheme SubForge \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM=""
+
+      - name: IPA paketini oluştur
+        run: |
+          rm -rf build/Payload build/SubForge-unsigned.ipa
+          mkdir -p build/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/SubForge.app build/Payload/
+          (cd build && zip -r -y SubForge-unsigned.ipa Payload)
+          ls -lh build/SubForge-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-unsigned-ipa
+          path: build/SubForge-unsigned.ipa
+          if-no-files-found: error
