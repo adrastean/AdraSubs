@@ -6,7 +6,10 @@ final class PlayerViewModel: ObservableObject {
     let player = AVPlayer()
     @Published private(set) var document = SubtitleDocument(LibAssRenderer.sampleASS)
     @Published var draft: SubtitleLine? {
-        didSet { schedulePreview() }
+        didSet {
+            if draft == nil && looping { pause() }
+            schedulePreview()
+        }
     }
     @Published var editError: String?
     @Published private(set) var subtitleURL: URL?
@@ -122,6 +125,18 @@ final class PlayerViewModel: ObservableObject {
             return
         }
         let script = document.scriptReplacing(draft, with: replacements, alsoRemoving: next)
+        commitEdit(script)
+    }
+
+    func shiftAll(by delta: Int64) {
+        guard let script = document.shifted(by: delta) else {
+            editError = "Kaydırma, bir satırı geçerli zaman aralığının dışına taşıyor."
+            return
+        }
+        commitEdit(script)
+    }
+
+    func commitEdit(_ script: String) {
         let previous = document
         guard install(SubtitleDocument(script)) else { return }
         if previous.script != script {
@@ -158,11 +173,40 @@ final class PlayerViewModel: ObservableObject {
     private let renderer = LibAssRenderer(frameWidth: 1280, frameHeight: 720)
     private var timer: Timer?
     private var startTime: CFTimeInterval = 0
+    @Published private(set) var videoURL: URL?
     private var scopedVideoURL: URL?
+    @Published private(set) var looping = false
+    private var timeObserver: Any?
+
+    func stepFrame(_ direction: Int) {
+        pause()
+        guard let item = player.currentItem else { return }
+        item.step(byCount: direction)
+    }
+
+    func toggleLoop() {
+        guard let draft, draft.isValid, draft.start < durationMs else { return }
+        if looping { pause(); return }
+        seek(to: draft.start)
+        if !isPlaying { togglePlayback() }
+        looping = true
+    }
     private var videoLoad: Task<Void, Never>?
     private var pendingSeek: Int64?
 
     init() {
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(value: 1, timescale: 60), queue: .main
+        ) { [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self, self.hasVideo, !self.isPlaying, self.pendingSeek == nil,
+                      time.seconds.isFinite else { return }
+                let position = max(0, min(self.durationMs, Int64((time.seconds * 1000).rounded())))
+                guard position != self.currentTimeMs else { return }
+                self.currentTimeMs = position
+                self.render()
+            }
+        }
         guard renderer?.loadScript(LibAssRenderer.sampleASS) == true else {
             statusMessage = "libass başlatılamadı."
             return
@@ -171,6 +215,7 @@ final class PlayerViewModel: ObservableObject {
     }
 
     deinit {
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
         previewTask?.cancel()
         timer?.invalidate()
         videoLoad?.cancel()
@@ -202,6 +247,7 @@ final class PlayerViewModel: ObservableObject {
     }
 
     private func pause() {
+        looping = false
         player.pause()
         timer?.invalidate()
         timer = nil
@@ -238,10 +284,18 @@ final class PlayerViewModel: ObservableObject {
             let seconds = player.currentTime().seconds
             guard seconds.isFinite else { return }
             currentTimeMs = min(durationMs, max(0, Int64((seconds * 1000).rounded())))
-            if currentTimeMs == durationMs { pause() }
+            if currentTimeMs == durationMs && !looping { pause() }
         } else {
             let elapsed = Int64((CACurrentMediaTime() - startTime) * 1000)
-            currentTimeMs = max(0, elapsed) % durationMs
+            currentTimeMs = looping ? max(0, elapsed) : max(0, elapsed) % durationMs
+        }
+        if looping {
+            guard let draft, draft.isValid, draft.start < durationMs else { pause(); return }
+            if currentTimeMs >= min(draft.end, durationMs) {
+                seek(to: draft.start)
+                if hasVideo { player.play() }
+                return
+            }
         }
         render()
     }
@@ -280,6 +334,7 @@ final class PlayerViewModel: ObservableObject {
                 self.player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
                 self.scopedVideoURL?.stopAccessingSecurityScopedResource()
                 self.scopedVideoURL = scoped ? url : nil
+                self.videoURL = url
                 keepAccess = true
                 self.pendingSeek = nil
                 self.aspectRatio = abs(displaySize.width / displaySize.height)

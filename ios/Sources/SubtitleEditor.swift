@@ -3,6 +3,9 @@ import SwiftUI
 struct SubtitleEditor: View {
     @ObservedObject var model: PlayerViewModel
     @State private var confirmDelete = false
+    @State private var shift = ""
+    @State private var showShift = false
+    @State private var showKaraoke = false
 
     var body: some View {
         Group {
@@ -16,6 +19,11 @@ struct SubtitleEditor: View {
                     HStack {
                         Text("Satırlar · \(model.document.lines.count)").font(.headline)
                         Spacer()
+                        Button { showShift = true } label: {
+                            Image(systemName: "arrow.left.arrow.right").frame(width: 44, height: 44)
+                        }
+                        .disabled(model.document.lines.isEmpty)
+                        .accessibilityLabel("Tüm satırları kaydır")
                         Button(action: model.undo) {
                             Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44)
                         }
@@ -41,6 +49,20 @@ struct SubtitleEditor: View {
             }
         }
         .tint(.mint)
+        .alert("Tüm satırları kaydır", isPresented: $showShift) {
+            TextField("Milisaniye", text: $shift).keyboardType(.numbersAndPunctuation)
+            Button("İptal", role: .cancel) {}
+            Button("Kaydır") {
+                guard let value = Int64(shift), (-3_599_999_990...3_599_999_990).contains(value),
+                      value % 10 == 0 else {
+                    model.editError = "10 ms’nin katı bir değer girin."
+                    return
+                }
+                model.shiftAll(by: value)
+            }
+        } message: {
+            Text("Milisaniye cinsinden ileri veya geri kaydırın. Örnek −500 veya 1200.")
+        }
     }
 
     private func row(_ line: SubtitleLine) -> some View {
@@ -112,6 +134,24 @@ struct SubtitleEditor: View {
             timing("Başlangıç", line.start)
             timing("Bitiş", line.end)
             HStack {
+                Button { model.stepFrame(-1) } label: { Image(systemName: "backward.frame.fill") }
+                    .disabled(!model.hasVideo)
+                    .accessibilityLabel("Önceki kare")
+                Button { model.stepFrame(1) } label: { Image(systemName: "forward.frame.fill") }
+                    .disabled(!model.hasVideo)
+                    .accessibilityLabel("Sonraki kare")
+                Spacer()
+                Button(action: model.toggleLoop) {
+                    Label(model.looping ? "Durdur" : "Döngü", systemImage: "repeat")
+                }
+                .disabled(!item.isValid || item.start >= model.durationMs)
+                Button("Karaoke") { showKaraoke = true }.disabled(!item.isValid)
+            }
+            .frame(minHeight: 44)
+            if let url = model.videoURL {
+                AudioTimeline(model: model, line: line, url: url)
+            }
+            HStack {
                 Menu(item.style) {
                     ForEach(model.document.styles, id: \.self) { style in
                         Button(style) { line.wrappedValue.style = style }
@@ -123,6 +163,7 @@ struct SubtitleEditor: View {
             }
         }
         .font(.subheadline)
+        .sheet(isPresented: $showKaraoke) { KaraokeEditor(line: line) }
         .confirmationDialog("Satır silinsin mi?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Sil", role: .destructive) { model.apply([]) }
         }

@@ -90,6 +90,21 @@ struct SubtitleDocument {
                             style: styles.first ?? "Default", layer: 0, fields: fields)
     }
 
+    func shifted(by delta: Int64) -> String? {
+        var rows = source
+        guard let start = columns.firstIndex(of: "start"), let end = columns.firstIndex(of: "end") else {
+            return nil
+        }
+        for line in lines {
+            guard line.start + delta >= 0, line.end + delta <= 3_599_999_990 else { return nil }
+            var fields = line.fields
+            fields[start] = SubtitleLine.timestamp(line.start + delta)
+            fields[end] = SubtitleLine.timestamp(line.end + delta)
+            rows[line.id] = "Dialogue: " + fields.joined(separator: ",")
+        }
+        return rows.joined(separator: newline)
+    }
+
     func scriptReplacing(_ line: SubtitleLine, with replacements: [SubtitleLine],
                          alsoRemoving next: SubtitleLine? = nil) -> String {
         var rows = source
