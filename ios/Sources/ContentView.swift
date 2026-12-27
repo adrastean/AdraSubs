@@ -32,6 +32,7 @@ struct ContentView: View {
     @State private var exportFile: ASSFile?
     @State private var confirmDiscard = false
     @State private var creatingNew = false
+    @State private var showStyles = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -41,6 +42,11 @@ struct ContentView: View {
                     Text("SubForge")
                         .font(.title2.bold())
                     Spacer()
+                    Button { showStyles = true } label: {
+                        Image(systemName: "paintbrush").frame(width: 44, height: 44)
+                    }
+                    .disabled(model.draft != nil)
+                    .accessibilityLabel("Stil yöneticisi")
                     Menu {
                         Button("Yeni .ass") { replaceDocument(new: true) }
                         Button("Kaydet") {
@@ -79,6 +85,7 @@ struct ContentView: View {
             .padding(.vertical, 10)
         }
         .background(Color(white: 0.06).ignoresSafeArea())
+        .sheet(isPresented: $showStyles) { StyleManager(model: model) }
         .confirmationDialog("Kaydedilmemiş değişiklikler var", isPresented: $confirmDiscard,
                             titleVisibility: .visible) {
             Button("Değişiklikleri bırak", role: .destructive) { replaceConfirmed() }

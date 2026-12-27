@@ -36,6 +36,8 @@ struct SubtitleDocument {
     private var insertion: Int?
     private(set) var lines: [SubtitleLine] = []
     private(set) var styles: [String] = []
+    private var styleColumns = "name,fontname,fontsize,primarycolour,secondarycolour,outlinecolour,backcolour,bold,italic,underline,strikeout,scalex,scaley,spacing,angle,borderstyle,outline,shadow,alignment,marginl,marginr,marginv,encoding".components(separatedBy: ",")
+    private var styleRows: [String: Int] = [:]
 
     init(_ script: String) {
         newline = script.contains("\r\n") ? "\r\n" : "\n"
@@ -51,9 +53,14 @@ struct SubtitleDocument {
             guard let colon = row.firstIndex(of: ":") else { continue }
             let key = row.prefix(upTo: colon).lowercased()
             let payload = String(raw.drop(while: { $0 != ":" }).dropFirst().drop(while: { $0 == " " }))
-            if section == "[v4+ styles]", key == "style" {
-                let name = payload.prefix(while: { $0 != "," }).trimmingCharacters(in: .whitespaces)
-                if !styles.contains(name) { styles.append(name) }
+            if section == "[v4+ styles]" {
+                let parts = payload.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                if key == "format" { styleColumns = parts.map { $0.lowercased() } }
+                if key == "style", let column = styleColumns.firstIndex(of: "name"), column < parts.count {
+                    let name = parts[column]
+                    if !styles.contains(name) { styles.append(name) }
+                    styleRows[name] = index
+                }
             }
             guard section == "[events]" else { continue }
             if key == "format" {
@@ -82,6 +89,27 @@ struct SubtitleDocument {
     }
 
     var script: String { source.joined(separator: newline) }
+
+    func styleFields(_ name: String) -> [String: String]? {
+        guard let index = styleRows[name], Set(styleColumns).count == styleColumns.count else { return nil }
+        let parts = source[index].drop(while: { $0 != ":" }).dropFirst().components(separatedBy: ",")
+        guard parts.count == styleColumns.count else { return nil }
+        return Dictionary(uniqueKeysWithValues: zip(styleColumns, parts.map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }))
+    }
+
+    func styleScript(_ original: String, fields: [String: String], copy: Bool) -> String? {
+        guard let index = styleRows[original], let name = fields["name"], !name.isEmpty,
+              !name.contains(","), !name.contains(where: \.isNewline),
+              !copy || !styles.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else {
+            return nil
+        }
+        var rows = source
+        let row = "Style: " + styleColumns.map { fields[$0] ?? "" }.joined(separator: ",")
+        if copy { rows.insert(row, at: index + 1) } else { rows[index] = row }
+        return rows.joined(separator: newline)
+    }
 
     func newLine(at time: Int64) -> SubtitleLine? {
         guard let insertion else { return nil }

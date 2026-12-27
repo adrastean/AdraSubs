@@ -15,6 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: ASS dosyasını düzenle, kaydet ve yeniden oku
+        run: |
+          swiftc ios/Sources/SubtitleDocument.swift ios/Tests/SubtitleDocumentChecks.swift -o "$RUNNER_TEMP/ass-checks"
+          "$RUNNER_TEMP/ass-checks"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios

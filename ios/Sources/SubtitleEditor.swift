@@ -131,6 +131,22 @@ struct SubtitleEditor: View {
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+            HStack {
+                ForEach(["b", "i", "u", "s"], id: \.self) { tag in
+                    Button {
+                        line.wrappedValue.text = "{\\\(tag)1}" + line.wrappedValue.text + "{\\\(tag)0}"
+                    } label: {
+                        Image(systemName: ["b": "bold", "i": "italic", "u": "underline", "s": "strikethrough"][tag] ?? "textformat")
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                }
+                Menu("Etiket") {
+                    Button("Satır sonu") { line.wrappedValue.text += "\\N" }
+                    Button("Solma") { line.wrappedValue.text = "{\\fad(300,300)}" + line.wrappedValue.text }
+                    Button("Üstte") { line.wrappedValue.text = "{\\an8}" + line.wrappedValue.text }
+                    Button("Ortada") { line.wrappedValue.text = "{\\an5}" + line.wrappedValue.text }
+                }
+            }
             timing("Başlangıç", line.start)
             timing("Bitiş", line.end)
             HStack {
