@@ -31,7 +31,7 @@ targets:
         ARCHS: arm64
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
-        SWIFT_INCLUDE_PATHS: "$(inherited) $(BUILT_PRODUCTS_DIR)/include"
+        SWIFT_INCLUDE_PATHS: "$(inherited) $(BUILT_PRODUCTS_DIR)/include $(BUILT_PRODUCTS_DIR)/include/LibAss"
         OTHER_LDFLAGS: "$(inherited) -lc++ -lz -liconv"
         ENABLE_BITCODE: NO
         GENERATE_INFOPLIST_FILE: YES

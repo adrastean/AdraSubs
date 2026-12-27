@@ -9,14 +9,15 @@ XCFRAMEWORK="$FRAMEWORKS/LibAss.xcframework"
 SLICE="$XCFRAMEWORK/ios-arm64"
 BUILD_DIR="$ROOT_DIR/build/libass"
 HEADERS_DIR="$ROOT_DIR/build/libass-headers"
+MODULE_DIR="$HEADERS_DIR/LibAss"
 PREFIX="$BUILD_DIR/prefix"
 BUNDLE_LIB="$BUILD_DIR/libass_bundle.a"
 
 if [[ "${FORCE_REBUILD_LIBASS:-0}" != 1 &&
-      -s "$SLICE/Headers/ass/ass.h" &&
-      -s "$SLICE/Headers/ass/ass_types.h" ]] &&
+      -s "$SLICE/Headers/LibAss/ass/ass.h" &&
+      -s "$SLICE/Headers/LibAss/ass/ass_types.h" ]] &&
     plutil -lint "$XCFRAMEWORK/Info.plist" &&
-    grep -q '^module LibAss {' "$SLICE/Headers/module.modulemap" &&
+    grep -q '^module LibAss {' "$SLICE/Headers/LibAss/module.modulemap" &&
     xcrun lipo -verify_arch arm64 "$SLICE/libass_bundle.a"; then
     file "$SLICE/libass_bundle.a"
     ls -la "$FRAMEWORKS"
@@ -24,7 +25,7 @@ if [[ "${FORCE_REBUILD_LIBASS:-0}" != 1 &&
 fi
 
 rm -rf "$BUILD_DIR" "$HEADERS_DIR" "$XCFRAMEWORK"
-mkdir -p "$PREFIX" "$HEADERS_DIR/ass" "$FRAMEWORKS"
+mkdir -p "$PREFIX" "$MODULE_DIR/ass" "$FRAMEWORKS"
 cd "$BUILD_DIR"
 
 export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
@@ -109,8 +110,8 @@ build_autotools libass --disable-fontconfig --disable-libunibreak \
     xcrun libtool -static -o "$BUNDLE_LIB" libass.a libfreetype.a libfribidi.a libharfbuzz.a
 )
 
-cp "$PREFIX/include/ass/ass.h" "$PREFIX/include/ass/ass_types.h" "$HEADERS_DIR/ass/"
-cat > "$HEADERS_DIR/module.modulemap" <<'EOF'
+cp "$PREFIX/include/ass/ass.h" "$PREFIX/include/ass/ass_types.h" "$MODULE_DIR/ass/"
+cat > "$MODULE_DIR/module.modulemap" <<'EOF'
 module LibAss {
     header "ass/ass.h"
     header "ass/ass_types.h"
