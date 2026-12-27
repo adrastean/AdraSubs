@@ -62,5 +62,38 @@ struct SubtitleDocumentChecks {
         let parsed = SubtitleDocument(imported)
         precondition(parsed.lines.count == 1 && parsed.lines[0].start == 1230)
         precondition(SubRip.export(parsed) == srt)
+        checkMasks()
+    }
+
+    private static func checkMasks() {
+        let original = VectorMask("m 0 0 b 0 120 120 120 120 0 l 180 60")!
+        var split = original
+        let hit = split.nearest(to: CGPoint(x: 60, y: 90), displayScale: CGSize(width: 1, height: 1))!
+        precondition(hit.index == 0 && abs(hit.time - 0.5) < 0.001)
+        split.split(hit.index, at: 0.35)
+        let saved = VectorMask(split.drawing)!
+        precondition(saved.segments.count == 3 && saved.segments[2].end == CGPoint(x: 180, y: 60))
+        for i in 0...100 {
+            let time = CGFloat(i) / 100
+            let expected = original.point(on: 0, at: time)
+            let actual = time <= 0.35 ? saved.point(on: 0, at: time / 0.35)
+                : saved.point(on: 1, at: (time - 0.35) / 0.65)
+            precondition(hypot(expected.x - actual.x, expected.y - actual.y) < 0.05)
+        }
+        var line = VectorMask("m 0 0 l 100 0 100 100")!
+        line.split(0, at: 0.25)
+        precondition(line.segments[0].end.x == 25)
+        line.convert(0)
+        precondition(line.segments[0].points.count == 3)
+        line.convert(0)
+        precondition(line.segments[0].points.count == 1)
+        let points = [CGPoint.zero, CGPoint(x: 100, y: 0), CGPoint(x: 100, y: 100)]
+        let polygon = VectorMask.freehand(points, smooth: false)!
+        precondition(VectorMask(polygon.drawing)?.points == points)
+        let smooth = VectorMask.freehand(points, smooth: true)!
+        precondition(smooth.segments.count == 3 && smooth.segments.last?.end == points.first)
+        precondition(VectorMask(smooth.drawing)?.segments.count == 3)
+        precondition(VectorMask.freehand([.zero], smooth: false) == nil)
+        precondition(VectorMask("m 0 0 b 1 2") == nil)
     }
 }

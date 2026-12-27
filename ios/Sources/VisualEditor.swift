@@ -5,6 +5,8 @@ enum VisualTool: String, CaseIterable, Identifiable {
     case angle = "Döndür", tilt = "X/Y", scale = "Ölçek"
     case rectangle = "Dikdörtgen", vector = "Vektör"
     case curve = "Bézier", removePoint = "Nokta sil"
+    case split = "Eğri böl", convert = "Doğru / eğri"
+    case freehand = "Serbest çizim", smooth = "Yumuşak çizim"
     var id: String { rawValue }
 
     var keys: [String] {
@@ -14,7 +16,7 @@ enum VisualTool: String, CaseIterable, Identifiable {
         case .angle: return ["fr", "frz"]
         case .tilt: return ["frx", "fry"]
         case .scale: return ["fscx", "fscy"]
-        case .rectangle, .vector, .curve, .removePoint: return ["clip", "iclip"]
+        case .rectangle, .vector, .curve, .removePoint, .split, .convert, .freehand, .smooth: return ["clip", "iclip"]
         }
     }
 }
@@ -27,6 +29,12 @@ struct VisualEditor: View {
     @State private var initial: String?
     @State private var handle: Int?
     @State private var cursor: CGPoint?
+    @State private var stroke: [CGPoint] = []
+
+    private func mask(_ text: String) -> VectorMask? {
+        let drawing = ASSOverrides.value("clip", in: text) ?? ASSOverrides.value("iclip", in: text)
+        return drawing.flatMap(VectorMask.init)
+    }
 
     private var resolution: CGSize { model.document.resolution }
     private var style: [String: String] { model.document.styleFields(line.style) ?? [:] }
@@ -60,15 +68,8 @@ struct VisualEditor: View {
             let rect = values("clip", text) + values("iclip", text)
             guard rect.count == 4 else { return [] }
             return [CGPoint(x: rect[0], y: rect[1]), CGPoint(x: rect[2], y: rect[3])]
-        case .vector, .curve, .removePoint:
-            let path = ASSOverrides.value("clip", in: text) ?? ASSOverrides.value("iclip", in: text) ?? ""
-            guard path.hasPrefix("m ") else { return [] }
-            let coordinates = path.split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
-            return stride(from: 0, to: coordinates.count - 1, by: 2).compactMap { index in
-                let x = coordinates[index], y = coordinates[index + 1]
-                guard x.isFinite, y.isFinite, abs(x) < 1_000_000, abs(y) < 1_000_000 else { return nil }
-                return CGPoint(x: x, y: y)
-            }
+        case .vector, .curve, .removePoint, .split, .convert, .freehand, .smooth:
+            return mask(text)?.points ?? []
         case .origin, .angle, .tilt:
             let origin = values("org", text)
             return [origin.count == 2 ? CGPoint(x: origin[0], y: origin[1]) : anchor]
@@ -77,23 +78,23 @@ struct VisualEditor: View {
     }
 
     var body: some View {
-        let anchors = points(line.text).map(display)
+        let vector = tool.keys.contains("clip") && tool != .rectangle ? mask(line.text) : nil
+        let anchors = (vector?.points ?? points(line.text)).map(display)
         Canvas { context, _ in
             var path = Path()
-            if tool == .rectangle, anchors.count == 2 {
+            if !stroke.isEmpty {
+                path.addLines(stroke.map(display))
+            } else if tool == .rectangle, anchors.count == 2 {
                 path.addRect(CGRect(x: anchors[0].x, y: anchors[0].y,
                                     width: anchors[1].x - anchors[0].x, height: anchors[1].y - anchors[0].y))
             } else if let first = anchors.first {
                 path.move(to: first)
-                if tool.keys.contains("clip") {
-                    var index = 1
-                    for command in commands(line.text) {
-                        if command == "b", index + 2 < anchors.count {
-                            path.addCurve(to: anchors[index + 2], control1: anchors[index], control2: anchors[index + 1])
-                            index += 3
-                        } else if index < anchors.count {
-                            path.addLine(to: anchors[index])
-                            index += 1
+                if let vector {
+                    for segment in vector.segments {
+                        switch segment {
+                        case .line(let end): path.addLine(to: display(end))
+                        case .cubic(let a, let b, let end):
+                            path.addCurve(to: display(end), control1: display(a), control2: display(b))
                         }
                     }
                     path.closeSubpath()
@@ -106,7 +107,7 @@ struct VisualEditor: View {
                 }
             }
             context.stroke(path, with: .color(.mint), lineWidth: 2)
-            for (index, p) in anchors.enumerated() {
+            for (index, p) in anchors.enumerated() where stroke.isEmpty {
                 let handle = CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)
                 context.fill(index == 0 ? Path(handle) : Path(ellipseIn: handle), with: .color(.mint))
                 context.stroke(Path(handle), with: .color(.black), lineWidth: 1)
@@ -122,9 +123,28 @@ struct VisualEditor: View {
                     if let closest, distance(anchors[closest], drag.startLocation) < 22 { handle = closest }
                 }
                 cursor = drag.location
-                update(drag, original: initial ?? line.text)
+                if tool == .freehand || tool == .smooth {
+                    if stroke.isEmpty { stroke.append(point(drag.startLocation)) }
+                    if let last = stroke.last, distance(display(last), drag.location) >= 4 {
+                        stroke.append(point(drag.location))
+                    }
+                } else if tool != .split && tool != .convert {
+                    update(drag, original: initial ?? line.text)
+                }
             }
-            .onEnded { _ in
+            .onEnded { drag in
+                if let initial, size.width > 0, size.height > 0 {
+                    if tool == .freehand || tool == .smooth {
+                        let end = point(drag.location)
+                        if stroke.last != end && stroke.first != end { stroke.append(end) }
+                        if let drawing = VectorMask.freehand(stroke, smooth: tool == .smooth) {
+                            applyMask(drawing, original: initial)
+                        }
+                    } else if tool == .split || tool == .convert {
+                        editSegment(at: drag.location, original: initial)
+                    }
+                }
+                stroke.removeAll()
                 initial = nil
                 handle = nil
                 cursor = nil
@@ -133,22 +153,20 @@ struct VisualEditor: View {
 
     private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
 
-    private func commands(_ text: String) -> [String] {
-        let value = ASSOverrides.value("clip", in: text) ?? ASSOverrides.value("iclip", in: text) ?? ""
-        var result: [String] = []
-        var command = ""
-        var numbers = 0
-        for token in value.split(whereSeparator: \.isWhitespace) {
-            if Double(token) == nil {
-                command = String(token)
-                numbers = 0
-            } else {
-                numbers += 1
-                if command == "l" && numbers % 2 == 0 { result.append("l") }
-                if command == "b" && numbers % 6 == 0 { result.append("b") }
-            }
-        }
-        return result
+    private func editSegment(at location: CGPoint, original: String) {
+        guard var vector = mask(original) else { return }
+        if vector.segments.last?.end != vector.start { vector.segments.append(.line(vector.start)) }
+        let scale = CGSize(width: size.width / resolution.width, height: size.height / resolution.height)
+        guard let hit = vector.nearest(to: point(location), displayScale: scale) else { return }
+        if tool == .split { vector.split(hit.index, at: hit.time) }
+        else { vector.convert(hit.index) }
+        if case .line(let end)? = vector.segments.last, end == vector.start { vector.segments.removeLast() }
+        applyMask(vector, original: original)
+    }
+
+    private func applyMask(_ vector: VectorMask, original: String) {
+        let name = ASSOverrides.value("iclip", in: original) == nil ? "clip" : "iclip"
+        line.text = ASSOverrides.setting("\\\(name)(\(vector.drawing))", replacing: tool.keys, in: original)
     }
 
     private func coordinates(_ p: CGPoint) -> String {
@@ -157,7 +175,7 @@ struct VisualEditor: View {
 
     private func update(_ drag: DragGesture.Value, original: String) {
         let position = point(drag.location)
-        var anchors = points(original)
+        var anchors = tool.keys.contains("clip") && tool != .rectangle ? [] : points(original)
         let tag: String
         switch tool {
         case .position: tag = "\\pos(\(coordinates(position)))"
@@ -194,34 +212,28 @@ struct VisualEditor: View {
             let bottom = CGPoint(x: max(a.x, position.x), y: max(a.y, position.y))
             guard top.x < bottom.x, top.y < bottom.y else { return }
             tag = "\\clip(\(coordinates(top)),\(coordinates(bottom)))"
+        case .split, .convert, .freehand, .smooth: return
         case .vector, .curve, .removePoint:
-            var segments = commands(original)
+            guard var vector = mask(original) else {
+                if tool != .removePoint { applyMask(VectorMask(start: position), original: original) }
+                return
+            }
             if tool == .removePoint {
-                guard let handle, anchors.count > 1 else { return }
-                anchors.remove(at: handle)
-                segments = Array(repeating: "l", count: anchors.count - 1)
+                guard let handle else { return }
+                vector.removePoint(handle)
             } else if let handle {
-                anchors[handle] = position
-            } else if tool == .curve, let last = anchors.last {
+                vector.movePoint(handle, to: position)
+            } else if tool == .curve {
+                let last = vector.segments.last?.end ?? vector.start
                 let dx = position.x - last.x, dy = position.y - last.y
-                anchors.append(CGPoint(x: last.x + dx / 3 - dy / 4, y: last.y + dy / 3 + dx / 4))
-                anchors.append(CGPoint(x: last.x + dx * 2 / 3 - dy / 4, y: last.y + dy * 2 / 3 + dx / 4))
-                anchors.append(position)
-                segments.append("b")
+                let a = CGPoint(x: last.x + dx / 3 - dy / 4, y: last.y + dy / 3 + dx / 4)
+                let b = CGPoint(x: last.x + dx * 2 / 3 - dy / 4, y: last.y + dy * 2 / 3 + dx / 4)
+                vector.segments.append(.cubic(a, b, position))
             } else {
-                if !anchors.isEmpty { segments.append("l") }
-                anchors.append(position)
+                vector.segments.append(.line(position))
             }
-            let path = anchors.map { "\(Int($0.x)) \(Int($0.y))" }
-            var drawing = "m " + path[0]
-            var index = 1
-            for segment in segments {
-                let count = segment == "b" ? 3 : 1
-                guard index + count <= path.count else { return }
-                drawing += " " + segment + " " + path[index..<(index + count)].joined(separator: " ")
-                index += count
-            }
-            tag = "\\clip(\(drawing))"
+            applyMask(vector, original: original)
+            return
         }
         let inverse = tool.keys.contains("clip") && ASSOverrides.value("iclip", in: original) != nil
         line.text = ASSOverrides.setting(inverse ? tag.replacingOccurrences(of: "\\clip", with: "\\iclip") : tag,
