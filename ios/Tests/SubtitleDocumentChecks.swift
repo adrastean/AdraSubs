@@ -64,6 +64,24 @@ struct SubtitleDocumentChecks {
         precondition(parsed.lines.count == 1 && parsed.lines[0].start == 1230)
         precondition(SubRip.export(parsed) == srt)
         checkMasks()
+        var processor = TimingProcessor()
+        processor.leadIn = 100
+        processor.leadOut = 200
+        let result = SubtitleDocument(processor.process(document, selection: selected, styles: ["Default"]))
+        precondition(result.lines[0] == document.lines[0])
+        precondition(result.lines[1].start == 2000 && result.lines[1].end == 4200)
+        precondition(processor.process(document, selection: [], styles: ["Other"]) == source)
+        processor.leadIn = 0
+        processor.leadOut = 0
+        processor.gap = 200
+        let withGap = SubtitleDocument(source.replacingOccurrences(of: "0:00:02.00,0:00:04.00",
+                                                                   with: "0:00:02.20,0:00:04.00"))
+        let joined = SubtitleDocument(processor.process(withGap, selection: [], styles: ["Default"]))
+        precondition(joined.lines[0].end == 2100 && joined.lines[1].start == 2100)
+        processor.startBefore = 50
+        processor.keyframes = [1040]
+        let snapped = SubtitleDocument(processor.process(document, selection: [], styles: ["Default"]))
+        precondition(snapped.lines[0].start == 1040)
     }
 
     private static func checkMasks() {

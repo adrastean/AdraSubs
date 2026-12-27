@@ -5,6 +5,7 @@ struct SubtitleEditor: View {
     @State private var confirmDelete = false
     @State private var shift = ""
     @State private var showShift = false
+    @State private var showTiming = false
     @State private var showKaraoke = false
     @State private var selecting = false
     @State private var selected: Set<Int> = []
@@ -40,6 +41,7 @@ struct SubtitleEditor: View {
                                 showTranslation = true
                             }
                             Button("Zamanı kaydır") { showShift = true }
+                            Button("Zamanlama düzelt") { showTiming = true }
                             if !selected.isEmpty {
                                 Menu("Stil uygula") {
                                     ForEach(model.document.styles, id: \.self) { style in
@@ -91,6 +93,7 @@ struct SubtitleEditor: View {
             selecting = false
         }
         .sheet(isPresented: $showFind) { TextTools(model: model, selection: selected) }
+        .sheet(isPresented: $showTiming) { TimingEditor(model: model, selection: selected) }
         .sheet(isPresented: $showTranslation) { TranslationEditor(model: model, lines: translationLines) }
         .confirmationDialog("\(selected.count) satır silinsin mi?", isPresented: $confirmBatchDelete,
                             titleVisibility: .visible) {
