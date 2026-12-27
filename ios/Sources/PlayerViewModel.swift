@@ -317,6 +317,11 @@ final class PlayerViewModel: ObservableObject {
         render()
     }
 
+    func refreshFonts() {
+        renderer?.refreshFonts()
+        render()
+    }
+
     func togglePlayback() {
         if isPlaying {
             pause()
@@ -403,6 +408,17 @@ final class PlayerViewModel: ObservableObject {
         subtitleImage = result.image
     }
 
+    func importEmbedded(_ script: String) {
+        guard install(SubtitleDocument(script)) else { return }
+        resetHistory()
+        subtitleURL = nil
+        savedScript = ""
+        statusMessage = "\(document.lines.count) satır çıkarıldı"
+        autosave()
+    }
+
+    var subtitleTemplate: String { template }
+
     func loadVideo(url: URL) {
         videoLoad?.cancel()
         statusMessage = "Video yükleniyor…"
@@ -427,7 +443,12 @@ final class PlayerViewModel: ObservableObject {
                 }
                 guard let self, !Task.isCancelled else { return }
                 self.pause()
-                self.player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+                let item = AVPlayerItem(asset: asset)
+                if let group = try? await asset.loadMediaSelectionGroup(for: .legible), group.allowsEmptySelection {
+                    item.select(nil, in: group)
+                }
+                guard !Task.isCancelled else { return }
+                self.player.replaceCurrentItem(with: item)
                 self.scopedVideoURL?.stopAccessingSecurityScopedResource()
                 self.scopedVideoURL = scoped ? url : nil
                 self.videoURL = url
@@ -441,13 +462,13 @@ final class PlayerViewModel: ObservableObject {
                 self.render()
             } catch {
                 if !Task.isCancelled {
-                    self?.statusMessage = "Video açılamadı • \(error.localizedDescription)"
+                    self?.editError = "Video açılamadı • \(error.localizedDescription)"
                 }
             }
         }
     }
 
-    func loadASS(url: URL) {
+    func loadASS(url: URL) -> Bool {
         let scoped = url.startAccessingSecurityScopedResource()
         defer {
             if scoped { url.stopAccessingSecurityScopedResource() }
@@ -456,14 +477,16 @@ final class PlayerViewModel: ObservableObject {
             let input = try String(contentsOf: url, encoding: .utf8)
             let isSRT = url.pathExtension.lowercased() == "srt"
             let content = isSRT ? try SubRip.parse(input, template: template) : input
-            guard install(SubtitleDocument(content)) else { return }
+            guard install(SubtitleDocument(content)) else { return false }
             resetHistory()
             subtitleURL = isSRT ? nil : url
             savedScript = isSRT ? "" : content
             autosave()
             statusMessage = "Altyazı yüklendi • \(url.lastPathComponent)"
+            return true
         } catch {
-            statusMessage = "Altyazı açılamadı • \(error.localizedDescription)"
+            editError = "Altyazı açılamadı • \(error.localizedDescription)"
+            return false
         }
     }
 }

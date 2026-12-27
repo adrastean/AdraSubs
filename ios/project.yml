@@ -11,6 +11,9 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+      - path: Fonts
+        type: folder
+        buildPhase: resources
       - path: Generated
         excludes: ["*.h", "*.modulemap"]
     dependencies:

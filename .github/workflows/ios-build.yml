@@ -30,12 +30,15 @@ jobs:
 
       - name: Satır iptali, silme ve geri alma
         run: |
-          swiftc ios/Sources/{PlayerViewModel,SubtitleDocument,ASSOverrides,SubRip}.swift ios/Tests/EditorChecks.swift -o "$RUNNER_TEMP/editor-checks" 2>"$RUNNER_TEMP/errors" || {
+          swiftc ios/Sources/{PlayerViewModel,SubtitleDocument,ASSOverrides,SubRip,EmbeddedSubtitles}.swift ios/Tests/EditorChecks.swift -o "$RUNNER_TEMP/editor-checks" 2>"$RUNNER_TEMP/errors" || {
             cat "$RUNNER_TEMP/errors"
             grep 'error:' "$RUNNER_TEMP/errors" | sed 's/^/::error::/'
             exit 1
           }
-          "$RUNNER_TEMP/editor-checks"
+          "$RUNNER_TEMP/editor-checks" 2>"$RUNNER_TEMP/errors" || {
+            head -n 3 "$RUNNER_TEMP/errors" | sed 's/^/::error::/'
+            exit 1
+          }
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -96,6 +99,7 @@ jobs:
           rm -rf build/Payload build/SubForge-unsigned.ipa
           mkdir -p build/Payload
           cp -R build/DerivedData/Build/Products/Release-iphoneos/SubForge.app build/Payload/
+          diff -qr ios/Fonts build/Payload/SubForge.app/Fonts
           (cd build && zip -r -y SubForge-unsigned.ipa Payload)
           ls -lh build/SubForge-unsigned.ipa
 

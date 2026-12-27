@@ -19,20 +19,26 @@ struct KaraokeEditor: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
+            ScrollView {
+                VStack(spacing: 16) {
                 if let url = model.videoURL {
                     AudioTimeline(model: model, line: $line, url: url, karaoke: $track)
                 }
                 if track.parts.indices.contains(selected) {
+                    HStack {
+                        Text("Hece \(selected + 1) / \(track.parts.count)").font(.headline)
+                        Spacer()
+                        Text(SubtitleLine.timestamp(line.end - line.start)).monospacedDigit()
+                    }
                     syllableStrip
                     controls
-                    if splitting { splitChoices }
                 } else {
                     Text("Önce satıra metin ekleyin.")
                 }
-                Spacer()
+                }
+                .padding()
             }
-            .padding()
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Karaoke")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -60,19 +66,20 @@ struct KaraokeEditor: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
-                    ForEach(track.parts.indices, id: \.self) { index in
-                        let part = track.parts[index]
+                    ForEach(Array(track.parts.enumerated()), id: \.offset) { index, part in
                         Button {
                             selected = index
                             splitting = false
                             play(index)
                         } label: {
                             VStack(spacing: 4) {
-                                Text(part.text.isEmpty ? "∅" : part.text)
+                                let clean = ASSOverrides.blocks(part.text).filter { !$0.1 }.map { $0.0 }.joined()
+                                Text(clean.isEmpty ? "∅" : clean).font(.headline)
                                 Text("\(part.duration * 10) ms").font(.caption.monospacedDigit())
                             }
-                            .padding(10)
-                            .background(index == selected ? Color.mint.opacity(0.25) : Color.gray.opacity(0.15),
+                            .padding(12).frame(minWidth: 66, minHeight: 62)
+                            .foregroundStyle(index == selected ? Color.white : Color.primary)
+                            .background(index == selected ? Color.indigo : Color(uiColor: .secondarySystemGroupedBackground),
                                         in: RoundedRectangle(cornerRadius: 8))
                         }
                         .id(index)
@@ -84,59 +91,89 @@ struct KaraokeEditor: View {
     }
 
     private var controls: some View {
+        let index = selected
         let times = track.boundaries
-        return VStack(spacing: 12) {
+        let effect = track.parts[index].effect
+        return VStack(spacing: 16) {
             HStack {
-                Button("Böl") { splitting.toggle() }.disabled(track.splitPoints(selected).isEmpty)
-                Button("Sonrakiyle birleştir") {
-                    track.join(selected)
+                Button { splitting.toggle() } label: {
+                    Label("Böl", systemImage: "scissors").frame(maxWidth: .infinity, minHeight: 36)
+                }.disabled(track.splitPoints(index).isEmpty)
+                Button {
+                    track.join(index)
                     splitting = false
-                }
-                .disabled(selected + 1 >= track.parts.count)
-                Spacer()
-                Button { play(selected) } label: { Image(systemName: "play.fill") }
-                    .accessibilityLabel("Heceyi oynat")
-            }
-            Picker("Efekt", selection: $track.parts[selected].effect) {
+                } label: {
+                    Label("Birleştir", systemImage: "arrow.left.and.right").frame(maxWidth: .infinity, minHeight: 36)
+                }.disabled(index + 1 >= track.parts.count)
+            }.buttonStyle(.bordered)
+            if splitting { splitChoices }
+            Picker("Efekt", selection: Binding(get: { effect }, set: { value in
+                if track.parts.indices.contains(index) { track.parts[index].effect = value }
+            })) {
                 Text("Vurgu").tag("k")
                 Text("Dolgu").tag("kf")
-                Text("Dolgu (K)").tag("K")
+                Text("Dolgu K").tag("K")
                 Text("Kenar").tag("ko")
             }
             .pickerStyle(.segmented)
-            if selected + 1 < track.parts.count {
-                let lower = times[selected]
-                let upper = times[selected + 2]
+            if index + 1 < track.parts.count {
+                let lower = times[index]
+                let upper = times[index + 2]
                 if lower < upper {
-                    Slider(value: Binding(
-                        get: { Double(track.boundaries[selected + 1]) },
-                        set: { track.moveBoundary(selected + 1, to: Int64($0.rounded())) }
-                    ), in: Double(lower)...Double(upper), step: 1)
-                    .accessibilityLabel("Hece bitişi")
+                    VStack {
+                        HStack {
+                            boundaryButton(index, -1)
+                            Spacer()
+                            Text("Hece · \(track.parts[index].duration * 10) ms").monospacedDigit()
+                            Spacer()
+                            boundaryButton(index, 1)
+                        }
+                        Slider(value: Binding(
+                            get: { Double(times[index + 1]) },
+                            set: { track.moveBoundary(index + 1, to: Int64($0.rounded())) }
+                        ), in: Double(lower)...Double(upper), step: 1)
+                        .accessibilityLabel("Hece bitişi")
+                    }
+                    .padding()
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
                 }
             }
             HStack {
-                Button("Satırı dinle") { model.playSelection(from: line.start, to: line.end) }
-                Spacer()
-                Button("Durdur", action: model.pause).disabled(!model.isPlaying)
-            }
+                Button { play(index) } label: {
+                    Label("Hece", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 36)
+                }
+                Button { model.playSelection(from: line.start, to: line.end) } label: {
+                    Label("Satır", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 36)
+                }
+                Button(action: model.pause) {
+                    Image(systemName: "stop.fill").frame(minWidth: 36, minHeight: 36)
+                }.disabled(!model.isPlaying).accessibilityLabel("Durdur")
+            }.buttonStyle(.borderedProminent)
         }
+    }
+
+    private func boundaryButton(_ index: Int, _ direction: Int64) -> some View {
+        NudgeButton(direction: direction, title: "Hece süresi") { step in
+            guard index + 1 < track.parts.count else { return }
+            track.moveBoundary(index + 1, to: track.boundaries[index + 1] + direction * step / 10)
+        }.frame(width: 48, height: 48)
     }
 
     private var splitChoices: some View {
         let text = track.parts[selected].text
-        return ScrollView {
+        return VStack {
             ForEach(track.splitPoints(selected), id: \.self) { point in
                 Button(String(text[..<point]) + " │ " + String(text[point...])) {
                     track.split(selected, at: point)
                     splitting = false
                 }
-                .frame(minHeight: 40)
+                .frame(minHeight: 44)
             }
         }
     }
 
     private func play(_ index: Int) {
+        guard track.parts.indices.contains(index) else { return }
         let times = track.boundaries
         model.playSelection(from: line.start + times[index] * 10, to: line.start + times[index + 1] * 10)
     }

@@ -29,6 +29,11 @@ struct ContentView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = "system"
+    @State private var home = true
+    @State private var started = false
+    @State private var fullscreen = false
+    @State private var hideControls = false
+    @State private var showTracks = false
     @State private var choosingVideo = false
     @State private var showImporter = false
     @State private var showExporter = false
@@ -42,89 +47,35 @@ struct ContentView: View {
     @State private var beforeVisual = ""
 
     var body: some View {
-        GeometryReader { geometry in
-            let landscape = geometry.size.width > 550
-            VStack(spacing: 8) {
-                if visual, let draft = model.draftBinding {
-                    HStack {
-                        Button("İptal") { draft.wrappedValue.text = beforeVisual; visual = false }
-                        Spacer()
-                        Menu {
-                            Picker("Araç", selection: $tool) {
-                                ForEach(VisualTool.allCases) { Text($0.rawValue).tag($0) }
-                            }
-                            if tool.keys.contains("clip") {
-                                Button("Maskeyi ters çevir") {
-                                    let text = draft.wrappedValue.text
-                                    let inverse = ASSOverrides.value("iclip", in: text)
-                                    if let value = inverse ?? ASSOverrides.value("clip", in: text) {
-                                        let name = inverse == nil ? "iclip" : "clip"
-                                        draft.wrappedValue.text = ASSOverrides.setting("\\\(name)(\(value))", replacing: tool.keys, in: text)
-                                    }
-                                }
-                            }
-                            Button("Etiketi kaldır") {
-                                draft.wrappedValue.text = ASSOverrides.setting("", replacing: tool.keys, in: draft.wrappedValue.text)
-                            }
-                        } label: {
-                            Label(tool.rawValue, systemImage: "chevron.down")
-                        }
-                        Spacer()
-                        Button("Bitti") { visual = false }.bold()
-                    }
-                    preview
-                    Slider(value: Binding(
-                        get: { Double(model.currentTimeMs) },
-                        set: { model.seek(to: Int64($0.rounded())) }
-                    ), in: Double(draft.wrappedValue.start)...Double(max(draft.wrappedValue.start + 1, draft.wrappedValue.end)))
-                    Text(timecode(model.currentTimeMs)).monospacedDigit()
-                } else {
-                    if let line = model.draft {
-                        HStack {
-                            Button("İptal", action: model.cancelEdit).frame(minHeight: 44)
-                            Spacer()
-                            Button {
-                                beforeVisual = line.text
-                                visual = true
-                            } label: {
-                                Label("Görsel", systemImage: "move.3d").frame(minHeight: 44)
-                            }
-                            .disabled(!line.isValid)
-                            Spacer()
-                            Button("Uygula") { model.apply([line]) }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(!line.isValid)
-                        }
-                        .font(.subheadline.weight(.semibold))
-                    } else {
-                        projectBar
-                    }
-
-                    let layout = landscape
-                        ? AnyLayout(HStackLayout(spacing: 20))
-                        : AnyLayout(VStackLayout(spacing: 4))
-                    layout {
-                        preview
-                            .frame(height: landscape ? nil : min(220, geometry.size.height * (model.draft == nil ? 0.28 : 0.22)))
-                            .background(.black, in: RoundedRectangle(cornerRadius: 12))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                        VStack(spacing: 2) {
-                            controls
-                            SubtitleEditor(model: model)
-                        }
-                        .frame(width: landscape ? 335 : nil)
-                    }
-                }
+        Group {
+            if home {
+                StartView(resumeTitle: started ? "Düzenlemeye dön" : "Örneği incele", resume: {
+                    started = true
+                    home = false
+                }, create: { replaceDocument(new: true) },
+                subtitles: { replaceDocument(new: false) }, video: { openPicker(video: true) })
+            } else if fullscreen {
+                fullPlayer
+            } else {
+                workspace
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
         }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .sheet(isPresented: $showTracks) {
+            if let url = model.videoURL { TrackPicker(model: model, url: url) }
+        }
+        .onChange(of: model.videoURL) { url in
+            if home, url != nil {
+                if !started { model.newDocument() }
+                started = true
+                home = false
+                showTracks = true
+            }
+        }
         .onChange(of: scenePhase) { phase in
             if phase != .active { model.saveRecovery() }
         }
         .alert("Otomatik kayıt bulundu", isPresented: $model.offerRecovery) {
-            Button("Kurtar", action: model.recover)
+            Button("Kurtar") { model.recover(); started = true; home = false }
             Button("Sil", role: .destructive, action: model.discardRecovery)
         } message: {
             Text("Son düzenlemeleri yeni bir ASS belgesi olarak açabilirsiniz.")
@@ -162,14 +113,126 @@ struct ContentView: View {
             switch result {
             case .success(let url):
                 if choosingVideo {
-                    model.loadVideo(url: url)
+                    if home && model.videoURL == url {
+                        home = false
+                        showTracks = true
+                    } else { model.loadVideo(url: url) }
                 } else {
-                    model.loadASS(url: url)
+                    if model.loadASS(url: url) { started = true; home = false }
                 }
             case .failure(let error):
                 model.statusMessage = error.localizedDescription
             }
         }
+    }
+
+    private var fullPlayer: some View {
+        preview
+            .background(.black)
+            .contentShape(Rectangle())
+            .onTapGesture { hideControls.toggle() }
+            .overlay(alignment: .topTrailing) {
+                if !hideControls {
+                    Button { fullscreen = false } label: {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .frame(width: 48, height: 48).background(.black.opacity(0.7), in: Circle())
+                    }.accessibilityLabel("Tam ekrandan çık").padding(8)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if !hideControls { controls.padding(.horizontal).background(.black.opacity(0.75)) }
+            }
+            .foregroundStyle(.white).tint(.white)
+            .background(Color.black.ignoresSafeArea())
+            .statusBarHidden()
+    }
+
+    private var workspace: some View {
+        GeometryReader { geometry in
+            let landscape = geometry.size.width > 550
+            VStack(spacing: 8) {
+                if visual, let draft = model.draftBinding {
+                    HStack {
+                        Button("İptal") { draft.wrappedValue.text = beforeVisual; visual = false }
+                        Spacer()
+                        Menu {
+                            Picker("Araç", selection: $tool) {
+                                ForEach(VisualTool.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                            if tool.keys.contains("clip") {
+                                Button("Maskeyi ters çevir") {
+                                    let text = draft.wrappedValue.text
+                                    let inverse = ASSOverrides.value("iclip", in: text)
+                                    if let value = inverse ?? ASSOverrides.value("clip", in: text) {
+                                        let name = inverse == nil ? "iclip" : "clip"
+                                        draft.wrappedValue.text = ASSOverrides.setting("\\\(name)(\(value))", replacing: tool.keys, in: text)
+                                    }
+                                }
+                            }
+                            Button("Etiketi kaldır") {
+                                draft.wrappedValue.text = ASSOverrides.setting("", replacing: tool.keys, in: draft.wrappedValue.text)
+                            }
+                        } label: {
+                            Label(tool.rawValue, systemImage: "chevron.down")
+                        }
+                        Spacer()
+                        Button("Bitti") { visual = false }.bold()
+                    }
+                    preview
+                    Slider(value: Binding(
+                        get: { Double(model.currentTimeMs) },
+                        set: { model.seek(to: Int64($0.rounded())) }
+                    ), in: Double(draft.wrappedValue.start)...Double(max(draft.wrappedValue.start + 1, draft.wrappedValue.end)))
+                    VisualToolBar(tool: $tool)
+                } else {
+                    if let line = model.draft {
+                        HStack {
+                            Button("İptal", action: model.cancelEdit).frame(minHeight: 44)
+                            Spacer()
+                            Button {
+                                beforeVisual = line.text
+                                visual = true
+                            } label: {
+                                Label("Görsel", systemImage: "move.3d").frame(minHeight: 44)
+                            }
+                            .disabled(!line.isValid)
+                            Spacer()
+                            Button("Uygula") { model.apply([line]) }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!line.isValid)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                    } else {
+                        projectBar
+                    }
+
+                    let layout = landscape
+                        ? AnyLayout(HStackLayout(spacing: 20))
+                        : AnyLayout(VStackLayout(spacing: 4))
+                    layout {
+                        preview
+                            .frame(height: landscape ? nil : min(220, geometry.size.height * (model.draft == nil ? 0.28 : 0.22)))
+                            .background(.black, in: RoundedRectangle(cornerRadius: 12))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(alignment: .topTrailing) {
+                                Button { hideControls = false; fullscreen = true } label: {
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                        .foregroundStyle(.white).frame(width: 44, height: 44)
+                                        .background(.black.opacity(0.55), in: Circle())
+                                }.accessibilityLabel("Tam ekran")
+                            }
+                        VStack(spacing: 2) {
+                            controls
+                            SubtitleEditor(model: model)
+                        }
+                        .frame(width: landscape ? 335 : nil)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+        }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
     }
 
     private var preview: some View {
@@ -230,6 +293,9 @@ struct ContentView: View {
 
     private var projectBar: some View {
         HStack(spacing: 4) {
+            Button { model.pause(); home = true } label: {
+                Image(systemName: "house").frame(width: 44, height: 44)
+            }.accessibilityLabel("Ana sayfa")
             VStack(alignment: .leading, spacing: 1) {
                 Text(model.subtitleURL?.lastPathComponent ?? "SubForge")
                     .font(.headline).lineLimit(1).truncationMode(.middle)
@@ -254,6 +320,7 @@ struct ContentView: View {
                 Button("Yeni .ass") { replaceDocument(new: true) }
                 Button("Altyazı aç") { replaceDocument(new: false) }
                 Button("Video aç") { openPicker(video: true) }
+                if model.hasVideo { Button("Videodan altyazı çıkar") { showTracks = true } }
                 Divider()
                 Button("Kaydet") {
                     if model.subtitleURL == nil { export() } else { model.save() }
@@ -288,7 +355,7 @@ struct ContentView: View {
                 }
                 .font(.caption.monospacedDigit())
             }
-            if model.draft == nil {
+            if model.draft == nil && !fullscreen {
                 HStack(spacing: 10) {
                     Button { openPicker(video: true) } label: {
                         Label("Video aç", systemImage: "video")
@@ -319,7 +386,7 @@ struct ContentView: View {
     }
 
     private func replaceConfirmed() {
-        if creatingNew { model.newDocument() } else { openPicker(video: false) }
+        if creatingNew { model.newDocument(); started = true; home = false } else { openPicker(video: false) }
     }
 
     private func openPicker(video: Bool) {

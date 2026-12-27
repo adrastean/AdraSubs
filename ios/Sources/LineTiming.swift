@@ -58,41 +58,69 @@ struct LineTiming: View {
         NudgeButton(direction: direction, title: title) { step in
             time = min(3_599_999_990, max(0, time + direction * step))
         }
+        .frame(width: 46, height: 48)
     }
 }
 
-private struct NudgeButton: View {
+// Use the button's primary action for short taps, independent of SwiftUI task scheduling.
+struct NudgeButton: UIViewRepresentable {
     let direction: Int64
     let title: String
     let adjust: (Int64) -> Void
-    @GestureState private var pressing = false
-    @Environment(\.scenePhase) private var phase
 
-    var body: some View {
-        Image(systemName: direction > 0 ? "plus" : "minus")
-            .font(.body.weight(.semibold))
-            .foregroundStyle(Color.indigo)
-            .frame(width: 44, height: 44)
-            .background(Color.indigo.opacity(pressing ? 0.2 : 0), in: Circle())
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).updating($pressing) { _, held, _ in
-                held = true
-            })
-            .task(id: pressing && phase == .active) {
-                guard pressing, phase == .active else { return }
-                adjust(10)
+    func makeUIView(context: Context) -> RepeatButton {
+        let button = RepeatButton(type: .system)
+        button.configuration = .tinted()
+        button.configuration?.cornerStyle = .medium
+        button.configuration?.contentInsets = .zero
+        button.addTarget(button, action: #selector(RepeatButton.startHold), for: [.touchDown, .touchDragEnter])
+        button.addTarget(button, action: #selector(RepeatButton.stopHold),
+                         for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
+        button.addTarget(button, action: #selector(RepeatButton.tap), for: .primaryActionTriggered)
+        return button
+    }
+
+    func updateUIView(_ button: RepeatButton, context: Context) {
+        button.adjust = adjust
+        button.configuration?.image = UIImage(systemName: direction > 0 ? "plus" : "minus")
+        button.accessibilityLabel = title + (direction > 0 ? " artır" : " azalt")
+    }
+
+    static func dismantleUIView(_ button: RepeatButton, coordinator: ()) {
+        button.stopHold()
+    }
+
+    final class RepeatButton: UIButton {
+        var adjust: (Int64) -> Void = { _ in }
+        private var repetition: Task<Void, Never>?
+        private var repeated = false
+
+        @objc func tap() {
+            if !repeated { adjust(10) }
+            repeated = false
+        }
+
+        @objc func stopHold() {
+            repetition?.cancel()
+            repetition = nil
+        }
+
+        @objc func startHold() {
+            stopHold()
+            repeated = false
+            repetition = Task { [weak self] in
                 do {
-                    try await Task.sleep(nanoseconds: 400_000_000)
+                    try await Task.sleep(nanoseconds: 350_000_000)
                     var ticks = 0
-                    while !Task.isCancelled {
-                        adjust(ticks < 8 ? 10 : ticks < 24 ? 100 : 500)
+                    while !Task.isCancelled, let self, self.isTracking, self.window != nil,
+                          UIApplication.shared.applicationState == .active {
+                        self.repeated = true
+                        self.adjust(ticks < 8 ? 10 : ticks < 24 ? 100 : 500)
                         ticks += 1
                         try await Task.sleep(nanoseconds: 90_000_000)
                     }
                 } catch { return }
             }
-            .accessibilityLabel(title + (direction > 0 ? " artır" : " azalt"))
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { adjust(10) }
+        }
     }
 }

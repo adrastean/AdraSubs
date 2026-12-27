@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct SubForgeApp: App {
+    init() { FontLibrary.registerAll() }
     @AppStorage("appearance") private var appearance = "system"
     var body: some Scene {
         WindowGroup {

@@ -19,6 +19,10 @@ final class LibAssRenderer {
         self.library = library
         self.renderer = renderer
         updateFrameSize(width: frameWidth, height: frameHeight)
+        refreshFonts()
+    }
+
+    func refreshFonts() {
         ass_set_fonts(renderer, nil, "Helvetica", Int32(ASS_FONTPROVIDER_CORETEXT.rawValue), nil, 1)
     }
 

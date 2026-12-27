@@ -108,7 +108,7 @@ struct VisualEditor: View {
             }
             context.stroke(path, with: .color(.mint), lineWidth: 2)
             for (index, p) in anchors.enumerated() where stroke.isEmpty {
-                let handle = CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)
+                let handle = CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)
                 context.fill(index == 0 ? Path(handle) : Path(ellipseIn: handle), with: .color(.mint))
                 context.stroke(Path(handle), with: .color(.black), lineWidth: 1)
             }
@@ -120,7 +120,7 @@ struct VisualEditor: View {
                 if initial == nil {
                     initial = line.text
                     let closest = anchors.indices.min { distance(anchors[$0], drag.startLocation) < distance(anchors[$1], drag.startLocation) }
-                    if let closest, distance(anchors[closest], drag.startLocation) < 22 { handle = closest }
+                    if let closest, distance(anchors[closest], drag.startLocation) < 26 { handle = closest }
                 }
                 cursor = drag.location
                 if tool == .freehand || tool == .smooth {
@@ -238,5 +238,54 @@ struct VisualEditor: View {
         let inverse = tool.keys.contains("clip") && ASSOverrides.value("iclip", in: original) != nil
         line.text = ASSOverrides.setting(inverse ? tag.replacingOccurrences(of: "\\clip", with: "\\iclip") : tag,
                                          replacing: tool.keys, in: original)
+    }
+}
+
+struct VisualToolBar: View {
+    @Binding var tool: VisualTool
+
+    private func symbol(_ item: VisualTool) -> String {
+        switch item {
+        case .position: return "move.3d"
+        case .move: return "arrow.right"
+        case .origin: return "scope"
+        case .angle: return "rotate.right"
+        case .tilt: return "rotate.3d"
+        case .scale: return "arrow.up.left.and.arrow.down.right"
+        case .rectangle: return "rectangle.dashed"
+        case .vector: return "point.topleft.down.curvedto.point.bottomright.up"
+        case .curve: return "scribble"
+        case .removePoint: return "minus.circle"
+        case .split: return "scissors"
+        case .convert: return "arrow.triangle.2.circlepath"
+        case .freehand: return "pencil"
+        case .smooth: return "paintbrush"
+        }
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(VisualTool.allCases) { item in
+                        Button { tool = item } label: {
+                            VStack(spacing: 5) {
+                                Image(systemName: symbol(item)).font(.body)
+                                Text(item.rawValue).font(.caption.weight(.medium))
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(minWidth: 68, minHeight: 56)
+                            .foregroundStyle(tool == item ? Color.white : Color.primary)
+                            .background(tool == item ? Color.indigo : Color(uiColor: .secondarySystemGroupedBackground),
+                                        in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .id(item)
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .onAppear { proxy.scrollTo(tool, anchor: .center) }
+            .onChange(of: tool) { value in withAnimation { proxy.scrollTo(value, anchor: .center) } }
+        }
     }
 }

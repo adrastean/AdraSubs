@@ -9,13 +9,14 @@ final class LibAssRenderer {
     """
     init?(frameWidth: Int, frameHeight: Int) {}
     func updateFrameSize(width: Int, height: Int) {}
+    func refreshFonts() {}
     func loadScript(_ script: String) -> Bool { true }
     func renderFrame(atMs: Int64) -> (image: CGImage?, changed: Bool) { (nil, false) }
 }
 
 @main
 struct EditorChecks {
-    @MainActor static func main() {
+    @MainActor static func main() async throws {
         let model = PlayerViewModel()
         let line = model.document.lines[0]
         model.edit(line)
@@ -25,6 +26,16 @@ struct EditorChecks {
         model.cancelEdit()
         stale.wrappedValue = "Late"
         precondition(model.draft == nil && model.document.lines == [line])
+        let url = URL(fileURLWithPath: "ios/Tests/cues.mp4")
+        let choices = try await EmbeddedSubtitles.tracks(url)
+        precondition(choices.count == 1)
+        let script = try await EmbeddedSubtitles.extract(url, id: choices[0].id, template: model.subtitleTemplate)
+        let cues = SubtitleDocument(script).lines
+        precondition(cues.map(\.text) == ["İlk ışık", "İkinci\\Nsatır"])
+        precondition(cues.map(\.start) == [200, 1500] && cues.map(\.end) == [1200, 2500])
+        precondition(EmbeddedSubtitles.decode([0, 5, 1], codec: 0x74783367) == nil)
+        let vtt = [UInt8](arrayLiteral: 0,0,0,18) + Array("vttc".utf8) + [0,0,0,10] + Array("paylOK".utf8)
+        precondition(EmbeddedSubtitles.decode(vtt, codec: 0x77767474) == "OK")
         model.edit(line)
         stale.wrappedValue = "Late"
         precondition(model.draft == line)
