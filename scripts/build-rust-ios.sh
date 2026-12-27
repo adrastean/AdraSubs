@@ -26,16 +26,36 @@ test -s "$generated/subforge_core.swift"
 
 IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET" \
     cargo build --manifest-path "$ROOT_DIR/core/Cargo.toml" \
-    --target aarch64-apple-ios --release --lib
+    --target aarch64-apple-ios --release --lib --message-format=json-render-diagnostics \
+    > "$ROOT_DIR/build/ios-cargo.jsonl"
+
+# lua-src uses static:-bundle, so rustc leaves Lua out of the staticlib.
+# Resolve this build's iOS archive from Cargo, including on cache hits.
+lua_archive="$(python3 - "$ROOT_DIR/build/ios-cargo.jsonl" <<'PY'
+import json, pathlib, sys
+with open(sys.argv[1]) as messages:
+    for entry in map(json.loads, messages):
+        if entry.get("reason") != "build-script-executed" or "mlua-sys" not in entry["package_id"]:
+            continue
+        for path in entry["linked_paths"]:
+            archive = pathlib.Path(path.split("=", 1)[-1]) / "liblua5.4.a"
+            if archive.is_file() and "aarch64-apple-ios" in archive.parts:
+                print(archive)
+                sys.exit(0)
+sys.exit("Missing Lua 5.4 iOS archive")
+PY
+)"
+combined="$ROOT_DIR/build/libsubforge_core.a"
+xcrun libtool -static -o "$combined" "$library" "$lua_archive"
 
 cp "$generated/subforge_coreFFI.h" "$headers/subforge_coreFFI.h"
 cp "$generated/subforge_coreFFI.modulemap" "$headers/module.modulemap"
 rm "$generated/subforge_coreFFI.h" "$generated/subforge_coreFFI.modulemap"
 
 xcodebuild -create-xcframework \
-    -library "$library" \
+    -library "$combined" \
     -headers "$headers" \
     -output "$xcframework"
 
 ls -la "$generated" "$frameworks"
-file "$library"
+file "$combined"
