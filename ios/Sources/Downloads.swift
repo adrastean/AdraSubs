@@ -129,8 +129,8 @@ final class Downloads: ObservableObject {
         background = UIApplication.shared.beginBackgroundTask(withName: "AdraSubs download") { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                if active && !busy { toggle() }
-                endBackground()
+                if self.active && !self.busy { self.toggle() }
+                self.endBackground()
             }
         }
     }
