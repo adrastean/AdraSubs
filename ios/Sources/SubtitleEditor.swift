@@ -16,6 +16,16 @@ struct SubtitleEditor: View {
                     HStack {
                         Text("Satırlar · \(model.document.lines.count)").font(.headline)
                         Spacer()
+                        Button(action: model.undo) {
+                            Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Geri al")
+                        .disabled(!model.canUndo)
+                        Button(action: model.redo) {
+                            Image(systemName: "arrow.uturn.forward").frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Yinele")
+                        .disabled(!model.canRedo)
                         Button(action: model.addLine) {
                             Label("Ekle", systemImage: "plus").frame(minHeight: 44)
                         }
@@ -62,7 +72,7 @@ struct SubtitleEditor: View {
         let position = model.playhead
         return VStack(spacing: 8) {
             HStack {
-                Button("İptal") { model.draft = nil }
+                Button("İptal", action: model.cancelEdit)
                 Spacer()
                 if let existing {
                     Menu {

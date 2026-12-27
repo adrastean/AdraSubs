@@ -5,8 +5,53 @@ import SwiftUI
 final class PlayerViewModel: ObservableObject {
     let player = AVPlayer()
     @Published private(set) var document = SubtitleDocument(LibAssRenderer.sampleASS)
-    @Published var draft: SubtitleLine?
+    @Published var draft: SubtitleLine? {
+        didSet { schedulePreview() }
+    }
     @Published var editError: String?
+    @Published private var undoStack: [SubtitleDocument] = []
+    @Published private var redoStack: [SubtitleDocument] = []
+    private var previewTask: Task<Void, Never>?
+
+    var canUndo: Bool { !undoStack.isEmpty && draft == nil }
+    var canRedo: Bool { !redoStack.isEmpty && draft == nil }
+
+    private func schedulePreview() {
+        previewTask?.cancel()
+        guard let draft, draft.isValid else { return }
+        previewTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 100_000_000)
+            } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            let preview = self.document.scriptReplacing(draft, with: [draft])
+            if self.renderer?.loadScript(preview) == true {
+                self.subtitleImage = self.renderer?.renderFrame(atMs: self.currentTimeMs).image
+            }
+        }
+    }
+
+    func cancelEdit() {
+        if install(document) { draft = nil }
+    }
+
+    func undo() {
+        guard canUndo, let previous = undoStack.last else { return }
+        let current = document
+        guard install(previous) else { return }
+        undoStack.removeLast()
+        redoStack.append(current)
+        statusMessage = "İşlem geri alındı"
+    }
+
+    func redo() {
+        guard canRedo, let next = redoStack.last else { return }
+        let current = document
+        guard install(next) else { return }
+        redoStack.removeLast()
+        undoStack.append(current)
+        statusMessage = "İşlem yinelendi"
+    }
 
     var playhead: Int64 { currentTimeMs / 10 * 10 }
 
@@ -28,8 +73,14 @@ final class PlayerViewModel: ObservableObject {
             editError = "Bitiş başlangıçtan sonra olmalı."
             return
         }
-        let updated = document.replacing(draft, with: replacements, alsoRemoving: next)
-        guard install(updated) else { return }
+        let script = document.scriptReplacing(draft, with: replacements, alsoRemoving: next)
+        let previous = document
+        guard install(SubtitleDocument(script)) else { return }
+        if previous.script != script {
+            undoStack.append(previous)
+            if undoStack.count > 30 { undoStack.removeFirst() }
+            redoStack.removeAll()
+        }
         self.draft = nil
         statusMessage = "Düzenleme uygulandı"
     }
@@ -47,6 +98,7 @@ final class PlayerViewModel: ObservableObject {
         subtitleImage = renderer?.renderFrame(atMs: currentTimeMs).image
         return true
     }
+
     @Published private(set) var isPlaying = false
     @Published private(set) var hasVideo = false
     @Published private(set) var aspectRatio: CGFloat = 16 / 9
@@ -71,6 +123,7 @@ final class PlayerViewModel: ObservableObject {
     }
 
     deinit {
+        previewTask?.cancel()
         timer?.invalidate()
         videoLoad?.cancel()
         scopedVideoURL?.stopAccessingSecurityScopedResource()
@@ -204,6 +257,8 @@ final class PlayerViewModel: ObservableObject {
             let content = try String(contentsOf: url, encoding: .utf8)
             guard install(SubtitleDocument(content)) else { return }
             draft = nil
+            undoStack.removeAll()
+            redoStack.removeAll()
             statusMessage = "Altyazı yüklendi • \(url.lastPathComponent)"
         } catch {
             statusMessage = "Altyazı açılamadı • \(error.localizedDescription)"

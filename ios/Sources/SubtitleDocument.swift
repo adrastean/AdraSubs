@@ -90,8 +90,8 @@ struct SubtitleDocument {
                             style: styles.first ?? "Default", layer: 0, fields: fields)
     }
 
-    func replacing(_ line: SubtitleLine, with replacements: [SubtitleLine],
-                   alsoRemoving next: SubtitleLine? = nil) -> SubtitleDocument {
+    func scriptReplacing(_ line: SubtitleLine, with replacements: [SubtitleLine],
+                         alsoRemoving next: SubtitleLine? = nil) -> String {
         var rows = source
         if let next { rows.remove(at: next.id) }
         if line.id != insertion { rows.remove(at: line.id) }
@@ -103,6 +103,6 @@ struct SubtitleDocument {
             return "Dialogue: " + fields.joined(separator: ",")
         }
         rows.insert(contentsOf: rendered, at: line.id)
-        return SubtitleDocument(rows.joined(separator: newline))
+        return rows.joined(separator: newline)
     }
 }
