@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 
 private struct ASSFile: FileDocument {
     static let type = UTType(filenameExtension: "ass", conformingTo: .data) ?? .data
-    static var readableContentTypes: [UTType] { [type] }
+    static let srt = UTType(filenameExtension: "srt", conformingTo: .data) ?? .data
+    static var readableContentTypes: [UTType] { [type, srt] }
     let script: String
 
     init(script: String) { self.script = script }
@@ -26,10 +27,12 @@ private struct ASSFile: FileDocument {
 struct ContentView: View {
     @StateObject private var model = PlayerViewModel()
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
     @State private var choosingVideo = false
     @State private var showImporter = false
     @State private var showExporter = false
     @State private var exportFile: ASSFile?
+    @State private var exportingSRT = false
     @State private var confirmDiscard = false
     @State private var creatingNew = false
     @State private var showStyles = false
@@ -99,6 +102,8 @@ struct ContentView: View {
                                     if model.subtitleURL == nil { export() } else { model.save() }
                                 }
                                 Button("Farklı Kaydet") { export() }
+                                Button("SRT dışa aktar") { export(srt: true) }
+                                    .disabled(model.document.lines.isEmpty)
                             } label: {
                                 Label("Dosya", systemImage: model.hasChanges ? "doc.badge.ellipsis" : "doc")
                                     .font(.subheadline)
@@ -133,17 +138,29 @@ struct ContentView: View {
             .padding(.vertical, 10)
         }
         .background(Color(white: 0.06).ignoresSafeArea())
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { model.saveRecovery() }
+        }
+        .alert("Otomatik kayıt bulundu", isPresented: $model.offerRecovery) {
+            Button("Kurtar", action: model.recover)
+            Button("Sil", role: .destructive, action: model.discardRecovery)
+        } message: {
+            Text("Son düzenlemeleri yeni bir ASS belgesi olarak açabilirsiniz.")
+        }
         .sheet(isPresented: $showStyles) { StyleManager(model: model) }
         .confirmationDialog("Kaydedilmemiş değişiklikler var", isPresented: $confirmDiscard,
                             titleVisibility: .visible) {
             Button("Değişiklikleri bırak", role: .destructive) { replaceConfirmed() }
             Button("İptal", role: .cancel) {}
         }
-        .fileExporter(isPresented: $showExporter, document: exportFile, contentType: ASSFile.type,
-                      defaultFilename: model.subtitleURL?.lastPathComponent ?? "SubForge.ass") { result in
+        .fileExporter(isPresented: $showExporter, document: exportFile,
+                      contentType: exportingSRT ? ASSFile.srt : ASSFile.type,
+                      defaultFilename: exportingSRT ? "SubForge.srt" : model.subtitleURL?.lastPathComponent ?? "SubForge.ass") { result in
             switch result {
             case .success(let url):
-                if let exportFile { model.saved(url, script: exportFile.script) }
+                if exportingSRT {
+                    model.statusMessage = "SRT dışa aktarıldı • \(url.lastPathComponent)"
+                } else if let exportFile { model.saved(url, script: exportFile.script) }
             case .failure(let error):
                 model.editError = error.localizedDescription
             }
@@ -158,7 +175,7 @@ struct ContentView: View {
         }
         .fileImporter(
             isPresented: $showImporter,
-            allowedContentTypes: choosingVideo ? [.movie] : [ASSFile.type]
+            allowedContentTypes: choosingVideo ? [.movie] : [ASSFile.type, ASSFile.srt]
         ) { result in
             switch result {
             case .success(let url):
@@ -263,7 +280,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
                 Button { replaceDocument(new: false) } label: {
-                    Label(".ass Seç", systemImage: "captions.bubble")
+                    Label("ASS / SRT", systemImage: "captions.bubble")
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
                 .disabled(model.draft != nil)
@@ -283,8 +300,9 @@ struct ContentView: View {
         .tint(.mint)
     }
 
-    private func export() {
-        exportFile = ASSFile(script: model.document.script)
+    private func export(srt: Bool = false) {
+        exportingSRT = srt
+        exportFile = ASSFile(script: srt ? SubRip.export(model.document) : model.document.script)
         showExporter = true
     }
 

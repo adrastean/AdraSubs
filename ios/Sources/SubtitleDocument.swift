@@ -123,12 +123,12 @@ struct SubtitleDocument {
                             style: styles.first ?? "Default", layer: 0, fields: fields)
     }
 
-    func shifted(by delta: Int64) -> String? {
+    func shifted(by delta: Int64, selection: Set<Int> = []) -> String? {
         var rows = source
         guard let start = columns.firstIndex(of: "start"), let end = columns.firstIndex(of: "end") else {
             return nil
         }
-        for line in lines {
+        for line in lines where selection.isEmpty || selection.contains(line.id) {
             guard line.start + delta >= 0, line.end + delta <= 3_599_999_990 else { return nil }
             var fields = line.fields
             fields[start] = SubtitleLine.timestamp(line.start + delta)
@@ -138,18 +138,29 @@ struct SubtitleDocument {
         return rows.joined(separator: newline)
     }
 
+    func editing(_ selection: Set<Int>, transform: (SubtitleLine) -> [SubtitleLine]) -> String {
+        var rows = source
+        for line in lines.reversed() where selection.contains(line.id) {
+            let replacements = transform(line)
+            rows.replaceSubrange(line.id...line.id, with: replacements.map(render))
+        }
+        return rows.joined(separator: newline)
+    }
+
+    private func render(_ item: SubtitleLine) -> String {
+        let updates = ["start": SubtitleLine.timestamp(item.start), "end": SubtitleLine.timestamp(item.end),
+                       "text": item.text.replacingOccurrences(of: "\n", with: "\\N"),
+                       "style": item.style, "layer": String(item.layer)]
+        let fields = zip(columns, item.fields).map { updates[$0.0] ?? $0.1 }
+        return "Dialogue: " + fields.joined(separator: ",")
+    }
+
     func scriptReplacing(_ line: SubtitleLine, with replacements: [SubtitleLine],
                          alsoRemoving next: SubtitleLine? = nil) -> String {
         var rows = source
         if let next { rows.remove(at: next.id) }
         if line.id != insertion { rows.remove(at: line.id) }
-        let rendered = replacements.map { item -> String in
-            let updates = ["start": SubtitleLine.timestamp(item.start), "end": SubtitleLine.timestamp(item.end),
-                           "text": item.text.replacingOccurrences(of: "\n", with: "\\N"),
-                           "style": item.style, "layer": String(item.layer)]
-            let fields = zip(columns, item.fields).map { updates[$0.0] ?? $0.1 }
-            return "Dialogue: " + fields.joined(separator: ",")
-        }
+        let rendered = replacements.map(render)
         rows.insert(contentsOf: rendered, at: line.id)
         return rows.joined(separator: newline)
     }

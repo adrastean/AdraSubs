@@ -9,19 +9,75 @@ final class PlayerViewModel: ObservableObject {
         didSet {
             if draft == nil && looping { pause() }
             schedulePreview()
+            autosave()
         }
     }
     @Published var editError: String?
     @Published private(set) var subtitleURL: URL?
     private var savedScript = LibAssRenderer.sampleASS
     var hasChanges: Bool { document.script != savedScript }
+    @Published var offerRecovery = false
+    private let recoveryURL = URL.applicationSupportDirectory.appendingPathComponent("SubForge-Recovery.ass")
+    private var recoveryTask: Task<Void, Never>?
+    private var template: String { LibAssRenderer.sampleASS.components(separatedBy: "Dialogue:").first ?? "" }
+
+    func autosave() {
+        recoveryTask?.cancel()
+        guard !offerRecovery else { return }
+        if !hasChanges && draft == nil {
+            discardRecovery()
+            return
+        }
+        recoveryTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 700_000_000) } catch { return }
+            self?.saveRecovery()
+        }
+    }
+
+    func saveRecovery() {
+        guard !offerRecovery else { return }
+        let script: String
+        if let draft, draft.isValid {
+            script = document.scriptReplacing(draft, with: [draft])
+        } else {
+            script = document.script
+        }
+        guard script != savedScript else { return }
+        do {
+            try FileManager.default.createDirectory(at: recoveryURL.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try Data(script.utf8).write(to: recoveryURL, options: .atomic)
+        } catch {
+            statusMessage = "Otomatik kayıt başarısız • \(error.localizedDescription)"
+        }
+    }
+
+    func discardRecovery() {
+        offerRecovery = false
+        if FileManager.default.fileExists(atPath: recoveryURL.path) {
+            do { try FileManager.default.removeItem(at: recoveryURL) }
+            catch { statusMessage = error.localizedDescription }
+        }
+    }
+
+    func recover() {
+        offerRecovery = false
+        do {
+            let content = try String(contentsOf: recoveryURL, encoding: .utf8)
+            guard install(SubtitleDocument(content)) else { return }
+            resetHistory()
+            subtitleURL = nil
+            savedScript = ""
+            statusMessage = "Otomatik kayıt kurtarıldı • Farklı Kaydet ile kaydedin"
+        } catch { editError = error.localizedDescription }
+    }
 
     func newDocument() {
-        let template = LibAssRenderer.sampleASS.components(separatedBy: "Dialogue:").first ?? ""
         guard install(SubtitleDocument(template)) else { return }
         resetHistory()
         subtitleURL = nil
         savedScript = template
+        autosave()
         statusMessage = "Yeni altyazı"
     }
 
@@ -34,6 +90,7 @@ final class PlayerViewModel: ObservableObject {
     func saved(_ url: URL, script: String) {
         subtitleURL = url
         savedScript = script
+        autosave()
         statusMessage = "Kaydedildi • \(url.lastPathComponent)"
     }
 
@@ -134,8 +191,8 @@ final class PlayerViewModel: ObservableObject {
         commitEdit(script)
     }
 
-    func shiftAll(by delta: Int64) {
-        guard let script = document.shifted(by: delta) else {
+    func shiftAll(by delta: Int64, selection: Set<Int> = []) {
+        guard let script = document.shifted(by: delta, selection: selection) else {
             editError = "Kaydırma, bir satırı geçerli zaman aralığının dışına taşıyor."
             return
         }
@@ -160,6 +217,7 @@ final class PlayerViewModel: ObservableObject {
             return false
         }
         document = updated
+        autosave()
         if !hasVideo {
             durationMs = max(15_000, updated.lines.map(\.end).max() ?? 0)
             if currentTimeMs > durationMs { seek(to: durationMs) }
@@ -210,6 +268,7 @@ final class PlayerViewModel: ObservableObject {
     private var pendingSeek: Int64?
 
     init() {
+        offerRecovery = FileManager.default.fileExists(atPath: recoveryURL.path)
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(value: 1, timescale: 60), queue: .main
         ) { [weak self] time in
@@ -230,6 +289,7 @@ final class PlayerViewModel: ObservableObject {
     }
 
     deinit {
+        recoveryTask?.cancel()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         previewTask?.cancel()
         timer?.invalidate()
@@ -378,11 +438,14 @@ final class PlayerViewModel: ObservableObject {
             if scoped { url.stopAccessingSecurityScopedResource() }
         }
         do {
-            let content = try String(contentsOf: url, encoding: .utf8)
+            let input = try String(contentsOf: url, encoding: .utf8)
+            let isSRT = url.pathExtension.lowercased() == "srt"
+            let content = isSRT ? try SubRip.parse(input, template: template) : input
             guard install(SubtitleDocument(content)) else { return }
             resetHistory()
-            subtitleURL = url
-            savedScript = content
+            subtitleURL = isSRT ? nil : url
+            savedScript = isSRT ? "" : content
+            autosave()
             statusMessage = "Altyazı yüklendi • \(url.lastPathComponent)"
         } catch {
             statusMessage = "Altyazı açılamadı • \(error.localizedDescription)"

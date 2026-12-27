@@ -52,5 +52,15 @@ struct SubtitleDocumentChecks {
         karaoke.join(0)
         karaoke.split(0, at: karaoke.splitPoints(0)[1])
         precondition(karaoke.parts.map(\.text) == ["Me", "rhaba"] && karaoke.boundaries.last == 87)
+        let selected = Set([document.lines[1].id])
+        let batch = SubtitleDocument(document.editing(selected) { [$0, $0] })
+        precondition(batch.lines.count == 3 && batch.lines[0] == document.lines[0])
+        let partial = SubtitleDocument(document.shifted(by: 100, selection: selected)!)
+        precondition(partial.lines[0].start == 1000 && partial.lines[1].start == 2100)
+        let srt = "1\r\n00:00:01,230 --> 00:00:03,450\r\n<i>Merhaba</i>\r\nDünya\r\n"
+        let imported = try SubRip.parse(srt, template: "[Events]\n")
+        let parsed = SubtitleDocument(imported)
+        precondition(parsed.lines.count == 1 && parsed.lines[0].start == 1230)
+        precondition(SubRip.export(parsed) == srt)
     }
 }

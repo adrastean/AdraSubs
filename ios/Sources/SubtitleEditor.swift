@@ -6,6 +6,12 @@ struct SubtitleEditor: View {
     @State private var shift = ""
     @State private var showShift = false
     @State private var showKaraoke = false
+    @State private var selecting = false
+    @State private var selected: Set<Int> = []
+    @State private var showFind = false
+    @State private var showTranslation = false
+    @State private var confirmBatchDelete = false
+    @State private var translationLines: [SubtitleLine] = []
 
     var body: some View {
         Group {
@@ -17,13 +23,43 @@ struct SubtitleEditor: View {
             } else {
                 VStack(spacing: 0) {
                     HStack {
-                        Text("Satırlar · \(model.document.lines.count)").font(.headline)
+                        Text(selecting ? "\(selected.count) seçili" : "Satırlar · \(model.document.lines.count)")
+                            .font(.subheadline.bold())
                         Spacer()
-                        Button { showShift = true } label: {
-                            Image(systemName: "arrow.left.arrow.right").frame(width: 44, height: 44)
+                        Menu {
+                            Button(selecting ? "Seçimi bitir" : "Satır seç") {
+                                selecting.toggle()
+                                selected.removeAll()
+                            }
+                            if selecting {
+                                Button("Tümünü seç") { selected = Set(model.document.lines.map(\.id)) }
+                            }
+                            Button("Bul ve değiştir") { showFind = true }
+                            Button("Çeviri yardımcısı") {
+                                translationLines = model.document.lines.filter { selected.isEmpty || selected.contains($0.id) }
+                                showTranslation = true
+                            }
+                            Button("Zamanı kaydır") { showShift = true }
+                            if !selected.isEmpty {
+                                Menu("Stil uygula") {
+                                    ForEach(model.document.styles, id: \.self) { style in
+                                        Button(style) {
+                                            batch { line in
+                                                var changed = line
+                                                changed.style = style
+                                                return [changed]
+                                            }
+                                        }
+                                    }
+                                }
+                                Button("Çoğalt") { batch { [$0, $0] } }
+                                Button("Sil", role: .destructive) { confirmBatchDelete = true }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
                         }
                         .disabled(model.document.lines.isEmpty)
-                        .accessibilityLabel("Tüm satırları kaydır")
+                        .accessibilityLabel("Satır araçları")
                         Button(action: model.undo) {
                             Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44)
                         }
@@ -37,6 +73,7 @@ struct SubtitleEditor: View {
                         Button(action: model.addLine) {
                             Label("Ekle", systemImage: "plus").frame(minHeight: 44)
                         }
+                        .disabled(selecting)
                     }
                     ScrollView {
                         LazyVStack(spacing: 6) {
@@ -49,7 +86,17 @@ struct SubtitleEditor: View {
             }
         }
         .tint(.mint)
-        .alert("Tüm satırları kaydır", isPresented: $showShift) {
+        .onChange(of: model.document.script) { _ in
+            selected.removeAll()
+            selecting = false
+        }
+        .sheet(isPresented: $showFind) { TextTools(model: model, selection: selected) }
+        .sheet(isPresented: $showTranslation) { TranslationEditor(model: model, lines: translationLines) }
+        .confirmationDialog("\(selected.count) satır silinsin mi?", isPresented: $confirmBatchDelete,
+                            titleVisibility: .visible) {
+            Button("Sil", role: .destructive) { batch { _ in [] } }
+        }
+        .alert(selected.isEmpty ? "Tüm satırları kaydır" : "Seçili satırları kaydır", isPresented: $showShift) {
             TextField("Milisaniye", text: $shift).keyboardType(.numbersAndPunctuation)
             Button("İptal", role: .cancel) {}
             Button("Kaydır") {
@@ -58,18 +105,30 @@ struct SubtitleEditor: View {
                     model.editError = "10 ms’nin katı bir değer girin."
                     return
                 }
-                model.shiftAll(by: value)
+                model.shiftAll(by: value, selection: selected)
             }
         } message: {
             Text("Milisaniye cinsinden ileri veya geri kaydırın. Örnek −500 veya 1200.")
         }
     }
 
+    private func batch(_ transform: (SubtitleLine) -> [SubtitleLine]) {
+        model.commitEdit(model.document.editing(selected, transform: transform))
+    }
+
     private func row(_ line: SubtitleLine) -> some View {
         let active = line.start <= model.currentTimeMs && model.currentTimeMs < line.end
-        return Button { model.edit(line) } label: {
+        return Button {
+            if selecting {
+                if selected.contains(line.id) { selected.remove(line.id) }
+                else { selected.insert(line.id) }
+            } else { model.edit(line) }
+        } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
+                    if selecting {
+                        Image(systemName: selected.contains(line.id) ? "checkmark.circle.fill" : "circle")
+                    }
                     Text("\(SubtitleLine.timestamp(line.start)) → \(SubtitleLine.timestamp(line.end))")
                         .monospacedDigit()
                     Spacer()
