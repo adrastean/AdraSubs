@@ -5,27 +5,71 @@ struct StyleManager: View {
     @ObservedObject var model: PlayerViewModel
     @Environment(\.dismiss) private var dismiss
 
+    @State private var replacement: String?
+    @State private var notice = ""
+
+    private func applySaved(_ name: String) {
+        guard let fields = model.savedStyles[name], let base = model.document.styles.first else { return }
+        let previous = model.document.styles.first { $0.caseInsensitiveCompare(name) == .orderedSame }
+        if let script = model.document.styleScript(previous ?? base, fields: fields, copy: previous == nil) {
+            model.commitEdit(script)
+            notice = "\(name) projeye uygulandı"
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 if model.document.styles.isEmpty {
                     Text("Bu dosyada V4+ stili yok.")
                 }
-                ForEach(model.document.styles, id: \.self) { name in
-                    if let fields = model.document.styleFields(name) {
-                        NavigationLink {
-                            StyleEditor(model: model, original: name, fields: fields)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(name).font(.headline)
-                                Text([fields["fontname"], fields["fontsize"]].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }.padding(.vertical, 4)
+                if !notice.isEmpty { Text(notice).font(.caption) }
+                if !model.document.lines.isEmpty && !model.document.styles.isEmpty {
+                    NavigationLink("Stil yardımcısı") { StylingAssistant(model: model) }
+                }
+                Section("Projede") {
+                    ForEach(model.document.styles, id: \.self) { name in
+                        if let fields = model.document.styleFields(name) {
+                            NavigationLink {
+                                StyleEditor(model: model, original: name, fields: fields)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(name).font(.headline)
+                                    if let font = fields["fontname"], UIFont.fontNames(forFamilyName: font).isEmpty,
+                                       UIFont(name: font, size: 16) == nil {
+                                        Label("Yazı tipi eksik", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                                    }
+                                    Text([fields["fontname"], fields["fontsize"]].compactMap { $0 }.joined(separator: " · "))
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }.padding(.vertical, 4)
+                            }
+                        } else {
+                            Text("\(name) · Biçim okunamadı")
                         }
-                    } else {
-                        Text("\(name) · Biçim okunamadı")
                     }
                 }
+                if !model.savedStyles.isEmpty {
+                    Section("Kitaplığım") {
+                        ForEach(model.savedStyles.keys.sorted(), id: \.self) { name in
+                            Button {
+                                if model.document.styles.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+                                    replacement = name
+                                } else { applySaved(name) }
+                            } label: {
+                                Label(name, systemImage: "square.and.arrow.down")
+                            }
+                            .disabled(model.document.styles.isEmpty)
+                            .swipeActions {
+                                Button("Sil", role: .destructive) { model.savedStyles[name] = nil }
+                            }
+                        }
+                    }
+                }
+            }
+            .confirmationDialog("Aynı adlı stil tüm satırlarda güncellensin mi?", isPresented: Binding(
+                get: { replacement != nil }, set: { if !$0 { replacement = nil } }
+            ), titleVisibility: .visible, presenting: replacement) { name in
+                Button("Güncelle") { applySaved(name) }
             }
             .navigationTitle("Stiller")
             .toolbar {
@@ -37,7 +81,7 @@ struct StyleManager: View {
     }
 }
 
-private struct StyleEditor: View {
+struct StyleEditor: View {
     @ObservedObject var model: PlayerViewModel
     let original: String
     @State var fields: [String: String]
@@ -45,6 +89,10 @@ private struct StyleEditor: View {
     @State private var copy = false
     @State private var invalidName = false
 
+    @State private var savePreset = false
+    @State private var sampleText = "Şehir uyanırken yola çıktık."
+    @State private var backdrop = Color(white: 0.15)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab = 0
     @State private var preview: CGImage?
     @State private var renderer = LibAssRenderer(frameWidth: 960, frameHeight: 260)
@@ -52,29 +100,36 @@ private struct StyleEditor: View {
     var body: some View {
         VStack(spacing: 10) {
             ZStack {
-                Color(white: 0.15)
+                backdrop
                 if let preview { Image(decorative: preview, scale: 1).resizable().scaledToFit() }
             }
             .frame(height: 94)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .padding(.horizontal)
-            .task(id: fields) {
+            .task(id: fields.merging(["preview": sampleText]) { _, new in new }) {
                 let sample = SubtitleDocument(LibAssRenderer.sampleASS)
                 var style = fields
                 style["name"] = "Default"
                 style["alignment"] = "5"
                 guard let script = sample.styleScript("Default", fields: style, copy: false) else { return }
-                let compact = script.replacingOccurrences(of: "PlayResY: 720", with: "PlayResY: 347")
+                let text = sampleText.replacingOccurrences(of: "\n", with: "\\N")
+                let compact = script.replacingOccurrences(of: "Şehir uyanırken yola çıktık.", with: text)
+                    .replacingOccurrences(of: "PlayResY: 720", with: "PlayResY: 347")
                 renderer?.loadScript(compact)
                 preview = renderer?.renderFrame(atMs: 1000).image
             }
+            HStack {
+                TextField("Önizleme metni", text: $sampleText).textFieldStyle(.roundedBorder)
+                ColorPicker("Önizleme zemini", selection: $backdrop).labelsHidden()
+            }.padding(.horizontal)
             Picker("Stil ayarları", selection: $tab) {
                 Text("Yazı").tag(0)
                 Text("Renk").tag(1)
                 Text("Yerleşim").tag(2)
+                Text("Diğer").tag(3)
             }
             .pickerStyle(.segmented).padding(.horizontal)
-            settings
+            settings.animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: tab)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
@@ -87,7 +142,8 @@ private struct StyleEditor: View {
                         invalidName = true
                         return
                     }
-                    model.commitEdit(script)
+                    model.commitEdit(script, keepingDraft: model.draft != nil)
+                    if savePreset, let name = fields["name"] { model.savedStyles[name] = fields }
                     dismiss()
                 }
             }
@@ -98,13 +154,16 @@ private struct StyleEditor: View {
         Form {
             if tab == 0 {
                 Section("Stil") {
-                    Toggle("Yeni stil olarak kaydet", isOn: $copy)
-                        .onChange(of: copy) { enabled in
-                            fields["name"] = enabled ? original + " 2" : original
-                        }
-                    if copy {
+                    if model.draft == nil {
+                        Toggle("Kopya oluştur", isOn: $copy)
+                            .onChange(of: copy) { fields["name"] = $0 ? original + " 2" : original }
                         TextField("Stil adı", text: field("name"))
                     }
+                    if !copy {
+                        Text("\(model.document.lines.filter { $0.style == original }.count) satır bu stili kullanıyor")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Toggle("Kitaplığıma kaydet", isOn: $savePreset)
                     if invalidName {
                         Text("Benzersiz bir ad girin. Virgül kullanmayın.").foregroundStyle(.red)
                     }
@@ -128,10 +187,12 @@ private struct StyleEditor: View {
                     color("Kenar", "outlinecolour")
                     color("Gölge", "backcolour")
                 }
-            } else {
+            } else if tab == 2 {
                 Section("Görünüm") {
                     number("Kenar kalınlığı", "outline", range: 0...100)
                     number("Gölge", "shadow", range: 0...100)
+                    Toggle("Opak kutu", isOn: Binding(get: { fields["borderstyle"] == "3" },
+                                                    set: { fields["borderstyle"] = $0 ? "3" : "1" }))
                 }
                 Section("Hizalama") {
                     Grid {
@@ -156,6 +217,23 @@ private struct StyleEditor: View {
                     number("Sağ", "marginr", range: 0...9999)
                     number("Dikey", "marginv", range: 0...9999)
                 }
+            } else {
+                Section("Dönüşüm") {
+                    number("Ölçek X %", "scalex", range: 1...1000)
+                    number("Ölçek Y %", "scaley", range: 1...1000)
+                    number("Dönüş °", "angle", range: -360...360)
+                    number("Harf aralığı", "spacing", range: -100...500)
+                }
+                Section {
+                    Picker("Kodlama", selection: field("encoding")) {
+                        ForEach(["0 ANSI", "1 Varsayılan", "2 Simge", "77 Mac", "128 Japonca", "129 Korece",
+                                 "130 Johab", "134 Basitleştirilmiş Çince", "136 Geleneksel Çince",
+                                 "161 Yunanca", "162 Türkçe", "163 Vietnamca", "177 İbranice", "178 Arapça",
+                                 "186 Baltık", "204 Kiril", "222 Tayca", "238 Orta Avrupa", "255 OEM"], id: \.self) { value in
+                            Text(value).tag(String(value.prefix { $0.isNumber }))
+                        }
+                    }
+                }
             }
         }
     }
@@ -172,10 +250,22 @@ private struct StyleEditor: View {
     }
 
     private func number(_ title: String, _ key: String, range: ClosedRange<Double>) -> some View {
-        Stepper("\(title) · \(fields[key] ?? "0")", value: Binding(
+        let integer = key.hasPrefix("margin") || key == "fontsize"
+        let value = Binding<Double>(
             get: { Double(fields[key] ?? "") ?? range.lowerBound },
-            set: { fields[key] = String(format: "%g", $0) }
-        ), in: range, step: key.hasPrefix("margin") || key == "fontsize" ? 1 : 0.5)
+            set: { input in
+                guard input.isFinite else { return }
+                let clamped = min(range.upperBound, max(range.lowerBound, input))
+                fields[key] = String(format: "%g", integer ? clamped.rounded() : clamped)
+            })
+        return HStack {
+            Text(title)
+            Spacer()
+            TextField(title, value: value, format: .number)
+                .keyboardType(range.lowerBound < 0 ? .numbersAndPunctuation : .decimalPad)
+                .multilineTextAlignment(.trailing).frame(width: 68).textFieldStyle(.roundedBorder)
+            Stepper(title, value: value, in: range, step: integer ? 1 : 0.5).labelsHidden()
+        }
     }
 
     private func color(_ title: String, _ key: String) -> some View {

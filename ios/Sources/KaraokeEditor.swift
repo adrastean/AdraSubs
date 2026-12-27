@@ -9,6 +9,7 @@ struct KaraokeEditor: View {
     @State private var splitting = false
     @State private var original: String
     @State private var applied = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(model: PlayerViewModel, line: Binding<SubtitleLine>) {
         self.model = model
@@ -86,7 +87,9 @@ struct KaraokeEditor: View {
                     }
                 }
             }
-            .onChange(of: selected) { proxy.scrollTo($0, anchor: .center) }
+            .onChange(of: selected) { value in
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(value, anchor: .center) }
+            }
         }
     }
 

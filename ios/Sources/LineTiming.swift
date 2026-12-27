@@ -91,6 +91,14 @@ struct NudgeButton: UIViewRepresentable {
     }
 
     final class RepeatButton: UIButton {
+        override var isHighlighted: Bool {
+            didSet {
+                guard !UIAccessibility.isReduceMotionEnabled else { return }
+                UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                    self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.92, y: 0.92) : .identity
+                }
+            }
+        }
         var adjust: (Int64) -> Void = { _ in }
         private var repetition: Task<Void, Never>?
         private var repeated = false

@@ -54,5 +54,24 @@ struct EditorChecks {
         model.addLine()
         model.cancelEdit()
         precondition(model.draft == nil && model.document.lines == [line])
+        let styles = "[V4+ Styles]\nFormat: Name,Fontname,Fontsize,ScaleX,Spacing,BorderStyle\nStyle: Default,Arial,40,100,0,1\n"
+        let five = model.subtitleTemplate + String(repeating: "Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,Test\n", count: 5)
+        model.commitEdit(styles + five)
+        model.edit(model.document.lines[0])
+        model.draftBinding?.wrappedValue.text = "Taslak"
+        var fields = model.document.styleFields("Default")!
+        fields["fontname"] = "Helvetica"
+        fields["scalex"] = "120"
+        fields["spacing"] = "2.5"
+        fields["borderstyle"] = "3"
+        model.commitEdit(model.document.styleScript("Default", fields: fields, copy: false)!, keepingDraft: true)
+        precondition(model.draft?.text == "Taslak" && model.document.lines.count == 5)
+        precondition(model.document.lines.allSatisfy { model.document.styleFields($0.style) == fields })
+        model.cancelEdit()
+        fields["name"] = "Yeni"
+        let renamed = SubtitleDocument(model.document.styleScript("Default", fields: fields, copy: false)!)
+        precondition(renamed.lines.allSatisfy { $0.style == "Yeni" })
+        model.undo()
+        precondition(model.document.styleFields("Default")?["fontname"] == "Arial")
     }
 }

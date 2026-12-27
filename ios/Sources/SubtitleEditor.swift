@@ -12,6 +12,7 @@ struct SubtitleEditor: View {
     @State private var showSelection = false
     @State private var showPaste = false
     @State private var showKaraoke = false
+    @State private var showStyle = false
     @State private var selecting = false
     @State private var selected: Set<Int> = []
     @State private var showFind = false
@@ -208,6 +209,10 @@ struct SubtitleEditor: View {
                 Text(existing.map { "Satır \($0 + 1)" } ?? "Yeni satır").font(.headline)
                 Spacer()
                 Menu {
+                    if model.document.styleFields(item.style) != nil {
+                        Button("Ortak stili düzenle") { showStyle = true }
+                        Divider()
+                    }
                     ForEach(model.document.styles, id: \.self) { style in
                         Button(style) { line.wrappedValue.style = style }
                     }
@@ -301,11 +306,45 @@ struct SubtitleEditor: View {
                 AudioTimeline(model: model, line: line, url: url)
             }
             Stepper("Katman \(item.layer)", value: line.layer, in: 0...Int(Int32.max))
+            DisclosureGroup("Oyuncu, efekt ve kenar boşlukları") {
+                extraField("Oyuncu", "name", line)
+                extraField("Efekt", "effect", line)
+                extraField("Sol", "marginl", line)
+                extraField("Sağ", "marginr", line)
+                extraField("Dikey", "marginv", line)
+            }
         }
         .font(.subheadline)
         .sheet(isPresented: $showKaraoke) { KaraokeEditor(model: model, line: line) }
+        .sheet(isPresented: $showStyle) {
+            if let fields = model.document.styleFields(item.style) {
+                NavigationStack {
+                    StyleEditor(model: model, original: item.style, fields: fields)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("İptal") { showStyle = false }
+                            }
+                        }
+                }
+            }
+        }
         .confirmationDialog("Satır silinsin mi?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Sil", role: .destructive) { model.apply([]) }
+        }
+    }
+
+    private func extraField(_ title: String, _ key: String, _ line: Binding<SubtitleLine>) -> some View {
+        let margin = key.hasPrefix("margin")
+        return LabeledContent(title) {
+            TextField(title, text: Binding(get: {
+                model.document.field(key, in: line.wrappedValue) ?? ""
+            }, set: { value in
+                if margin && (value.count > 4 || !value.allSatisfy(\.isNumber)) { return }
+                model.document.updateField(key, value: value, line: &line.wrappedValue)
+            }))
+            .multilineTextAlignment(.trailing)
+            .keyboardType(margin ? .numberPad : .default)
+            .textFieldStyle(.roundedBorder)
         }
     }
 

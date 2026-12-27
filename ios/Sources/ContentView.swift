@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import PhotosUI
 import UniformTypeIdentifiers
 
 private struct ASSFile: FileDocument {
@@ -34,6 +35,11 @@ struct ContentView: View {
     @State private var fullscreen = false
     @State private var hideControls = false
     @State private var showTracks = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var videoSource = false
+    @State private var gallery = false
+    @State private var movie: PhotosPickerItem?
+    @State private var importingMovie = false
     @State private var choosingVideo = false
     @State private var showImporter = false
     @State private var showExporter = false
@@ -53,11 +59,51 @@ struct ContentView: View {
                     started = true
                     home = false
                 }, create: { replaceDocument(new: true) },
-                subtitles: { replaceDocument(new: false) }, video: { openPicker(video: true) })
+                subtitles: { replaceDocument(new: false) }, video: { videoSource = true })
             } else if fullscreen {
                 fullPlayer
             } else {
                 workspace
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: home)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: fullscreen)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: visual)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.draft?.id)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hideControls)
+        .overlay {
+            if importingMovie {
+                ZStack {
+                    Color.black.opacity(0.35).ignoresSafeArea()
+                    VStack {
+                        ProgressView("Video alınıyor")
+                        Button("İptal") { movie = nil; importingMovie = false }
+                    }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
+        }
+        .confirmationDialog("Video aç", isPresented: $videoSource) {
+            Button("Fotoğraflar") { gallery = true }
+            Button("Dosyalar") { openPicker(video: true) }
+        }
+        .photosPicker(isPresented: $gallery, selection: $movie, matching: .videos, preferredItemEncoding: .current)
+        .task(id: movie) {
+            guard let selected = movie else { return }
+            importingMovie = true
+            defer {
+                if !Task.isCancelled { importingMovie = false; movie = nil }
+            }
+            do {
+                guard let file = try await selected.loadTransferable(type: GalleryVideo.self) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                if Task.isCancelled {
+                    try? FileManager.default.removeItem(at: file.url)
+                    return
+                }
+                model.loadVideo(url: file.url, temporary: true)
+            } catch {
+                if !Task.isCancelled { model.editError = "Fotoğraflar’dan video alınamadı." }
             }
         }
         .sheet(isPresented: $showTracks) {
@@ -319,7 +365,7 @@ struct ContentView: View {
             Menu {
                 Button("Yeni .ass") { replaceDocument(new: true) }
                 Button("Altyazı aç") { replaceDocument(new: false) }
-                Button("Video aç") { openPicker(video: true) }
+                Button("Video aç") { videoSource = true }
                 if model.hasVideo { Button("Videodan altyazı çıkar") { showTracks = true } }
                 Divider()
                 Button("Kaydet") {
@@ -357,7 +403,7 @@ struct ContentView: View {
             }
             if model.draft == nil && !fullscreen {
                 HStack(spacing: 10) {
-                    Button { openPicker(video: true) } label: {
+                    Button { videoSource = true } label: {
                         Label("Video aç", systemImage: "video")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }

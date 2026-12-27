@@ -106,6 +106,12 @@ struct SubtitleDocument {
         return line.fields[index]
     }
 
+    func updateField(_ key: String, value: String, line: inout SubtitleLine) {
+        guard let index = columns.firstIndex(of: key), line.fields.indices.contains(index),
+              !value.contains(","), !value.contains(where: \.isNewline) else { return }
+        line.fields[index] = value
+    }
+
     func matching(_ query: String, field: String, mode: String, caseSensitive: Bool,
                   inverted: Bool) throws -> Set<Int> {
         let options: String.CompareOptions = caseSensitive ? [] : .caseInsensitive
@@ -176,12 +182,18 @@ struct SubtitleDocument {
     func styleScript(_ original: String, fields: [String: String], copy: Bool) -> String? {
         guard let index = styleRows[original], let name = fields["name"], !name.isEmpty,
               !name.contains(","), !name.contains(where: \.isNewline),
-              !copy || !styles.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else {
+              !styles.contains(where: { (copy || $0 != original) && $0.caseInsensitiveCompare(name) == .orderedSame }) else {
             return nil
         }
         var rows = source
         let row = "Style: " + styleColumns.map { fields[$0] ?? "" }.joined(separator: ",")
         if copy { rows.insert(row, at: index + 1) } else { rows[index] = row }
+        if !copy && original != name {
+            for var line in lines where line.style == original {
+                line.style = name
+                rows[line.id] = render(line)
+            }
+        }
         return rows.joined(separator: newline)
     }
 

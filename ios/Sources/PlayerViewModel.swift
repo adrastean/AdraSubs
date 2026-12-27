@@ -214,7 +214,11 @@ final class PlayerViewModel: ObservableObject {
         commitEdit(script)
     }
 
-    func commitEdit(_ script: String) {
+    @Published var savedStyles = UserDefaults.standard.dictionary(forKey: "savedStyles") as? [String: [String: String]] ?? [:] {
+        didSet { UserDefaults.standard.set(savedStyles, forKey: "savedStyles") }
+    }
+
+    func commitEdit(_ script: String, keepingDraft: Bool = false) {
         let previous = document
         guard install(SubtitleDocument(script)) else { return }
         if previous.script != script {
@@ -222,7 +226,7 @@ final class PlayerViewModel: ObservableObject {
             if undoStack.count > 30 { undoStack.removeFirst() }
             redoStack.removeAll()
         }
-        self.draft = nil
+        if keepingDraft { schedulePreview() } else { self.draft = nil }
         statusMessage = "Düzenleme uygulandı"
     }
 
@@ -254,6 +258,7 @@ final class PlayerViewModel: ObservableObject {
     private var startTime: CFTimeInterval = 0
     @Published private(set) var videoURL: URL?
     private var scopedVideoURL: URL?
+    private var temporaryMovie: URL?
     @Published private(set) var looping = false
     private var timeObserver: Any?
     private var playbackEnd: Int64?
@@ -310,6 +315,7 @@ final class PlayerViewModel: ObservableObject {
         timer?.invalidate()
         videoLoad?.cancel()
         scopedVideoURL?.stopAccessingSecurityScopedResource()
+        if let temporaryMovie { try? FileManager.default.removeItem(at: temporaryMovie) }
     }
 
     func updateFrameSize(width: Int, height: Int) {
@@ -419,13 +425,14 @@ final class PlayerViewModel: ObservableObject {
 
     var subtitleTemplate: String { template }
 
-    func loadVideo(url: URL) {
+    func loadVideo(url: URL, temporary: Bool = false) {
         videoLoad?.cancel()
         statusMessage = "Video yükleniyor…"
         videoLoad = Task { [weak self] in
             let scoped = url.startAccessingSecurityScopedResource()
             var keepAccess = false
             defer {
+                if temporary && !keepAccess { try? FileManager.default.removeItem(at: url) }
                 if scoped && !keepAccess { url.stopAccessingSecurityScopedResource() }
             }
             do {
@@ -450,6 +457,8 @@ final class PlayerViewModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 self.player.replaceCurrentItem(with: item)
                 self.scopedVideoURL?.stopAccessingSecurityScopedResource()
+                if let old = self.temporaryMovie { try? FileManager.default.removeItem(at: old) }
+                self.temporaryMovie = temporary ? url : nil
                 self.scopedVideoURL = scoped ? url : nil
                 self.videoURL = url
                 keepAccess = true
