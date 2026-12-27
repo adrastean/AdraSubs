@@ -97,7 +97,8 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            DEVELOPMENT_TEAM="" | tee "$RUNNER_TEMP/build.log" || {
+            DEVELOPMENT_TEAM="" 2>&1 | tee "$RUNNER_TEMP/build.log" || {
+              grep -E -A 12 '^ld: |^Undefined symbols|^duplicate symbol' "$RUNNER_TEMP/build.log" | tail -n 35 | sed 's/^/::error::/' || true
               grep 'error:' "$RUNNER_TEMP/build.log" | sed 's/^/::error::/'
               exit 1
             }
