@@ -16,10 +16,11 @@ mkdir -p "$generated" "$frameworks" "$headers"
 
 cargo build --manifest-path "$ROOT_DIR/core/Cargo.toml" --release --lib
 
-cargo run --manifest-path "$ROOT_DIR/core/Cargo.toml" \
-    --features cli --bin uniffi-bindgen -- generate \
-    --library "$CARGO_TARGET_DIR/release/libsubforge_core.dylib" \
-    --language swift --out-dir "$generated"
+(
+    cd "$ROOT_DIR/core" && cargo run --features cli --bin uniffi-bindgen -- generate \
+        --library "$ROOT_DIR/core/target/release/libsubforge_core.dylib" \
+        --language swift --out-dir "$ROOT_DIR/ios/Generated"
+)
 
 test -s "$generated/subforge_core.swift"
 
