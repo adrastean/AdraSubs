@@ -18,10 +18,14 @@ if [[ "${FORCE_REBUILD_LIBASS:-0}" != 1 &&
       -s "$SLICE/Headers/LibAss/ass/ass_types.h" ]] &&
     plutil -lint "$XCFRAMEWORK/Info.plist" &&
     grep -q '^module LibAss {' "$SLICE/Headers/LibAss/module.modulemap" &&
-    xcrun lipo -verify_arch arm64 "$SLICE/libass_bundle.a"; then
+    xcrun lipo "$SLICE/libass_bundle.a" -verify_arch arm64; then
     file "$SLICE/libass_bundle.a"
     ls -la "$FRAMEWORKS"
     exit 0
+fi
+
+if [[ "${1:-}" == "--check-cache" ]]; then
+    exit 1
 fi
 
 rm -rf "$BUILD_DIR" "$HEADERS_DIR" "$XCFRAMEWORK"
