@@ -1,6 +1,7 @@
 uniffi::setup_scaffolding!();
 
 mod automation;
+mod torrent;
 
 #[uniffi::export]
 pub fn engine_greeting() -> String {

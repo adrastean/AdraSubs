@@ -56,8 +56,10 @@ jobs:
         with:
           workspaces: core
 
-      - name: Lua automation tests
+      - name: Lua and torrent tests
         run: |
+          cargo tree --manifest-path core/Cargo.toml --target aarch64-apple-ios > "$RUNNER_TEMP/deps"
+          if grep -E 'openssl-sys|native-tls' "$RUNNER_TEMP/deps"; then exit 1; fi
           cargo test --manifest-path core/Cargo.toml --lib 2> "$RUNNER_TEMP/lua-errors" || {
             cat "$RUNNER_TEMP/lua-errors"
             head -n 20 "$RUNNER_TEMP/lua-errors" | sed 's/^/::error::/'
