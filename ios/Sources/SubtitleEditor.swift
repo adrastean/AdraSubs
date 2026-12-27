@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SubtitleEditor: View {
     @ObservedObject var model: PlayerViewModel
@@ -6,6 +7,8 @@ struct SubtitleEditor: View {
     @State private var shift = ""
     @State private var showShift = false
     @State private var showTiming = false
+    @State private var showSelection = false
+    @State private var showPaste = false
     @State private var showKaraoke = false
     @State private var selecting = false
     @State private var selected: Set<Int> = []
@@ -35,6 +38,7 @@ struct SubtitleEditor: View {
                             if selecting {
                                 Button("Tümünü seç") { selected = Set(model.document.lines.map(\.id)) }
                             }
+                            Button("Koşula göre seç") { showSelection = true }
                             Button("Bul ve değiştir") { showFind = true }
                             Button("Çeviri yardımcısı") {
                                 translationLines = model.document.lines.filter { selected.isEmpty || selected.contains($0.id) }
@@ -43,6 +47,11 @@ struct SubtitleEditor: View {
                             Button("Zamanı kaydır") { showShift = true }
                             Button("Zamanlama düzelt") { showTiming = true }
                             if !selected.isEmpty {
+                                Button("Satırları kopyala") {
+                                    UIPasteboard.general.string = model.document.copiedRows(selected)
+                                    model.statusMessage = "\(selected.count) satır kopyalandı"
+                                }
+                                Button("Üzerine yapıştır") { showPaste = true }
                                 Menu("Stil uygula") {
                                     ForEach(model.document.styles, id: \.self) { style in
                                         Button(style) {
@@ -94,6 +103,11 @@ struct SubtitleEditor: View {
         }
         .sheet(isPresented: $showFind) { TextTools(model: model, selection: selected) }
         .sheet(isPresented: $showTiming) { TimingEditor(model: model, selection: selected) }
+        .sheet(isPresented: $showSelection) {
+            LineSelection(document: model.document, selection: $selected)
+        }
+        .onChange(of: selected) { if !$0.isEmpty { selecting = true } }
+        .sheet(isPresented: $showPaste) { PasteOver(model: model, selection: selected) }
         .sheet(isPresented: $showTranslation) { TranslationEditor(model: model, lines: translationLines) }
         .confirmationDialog("\(selected.count) satır silinsin mi?", isPresented: $confirmBatchDelete,
                             titleVisibility: .visible) {

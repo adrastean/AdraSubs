@@ -95,6 +95,64 @@ struct SubtitleDocument {
         return line.fields[index]
     }
 
+    func matching(_ query: String, field: String, mode: String, caseSensitive: Bool,
+                  inverted: Bool) throws -> Set<Int> {
+        let options: String.CompareOptions = caseSensitive ? [] : .caseInsensitive
+        let regex = mode == "regex" ? try NSRegularExpression(pattern: query,
+            options: caseSensitive ? [] : .caseInsensitive) : nil
+        return Set(lines.compactMap { line in
+            let text = self.field(field, in: line) ?? ""
+            let match: Bool
+            if let regex {
+                match = regex.firstMatch(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)) != nil
+            } else if mode == "exact" {
+                match = text.compare(query, options: options) == .orderedSame
+            } else {
+                match = text.range(of: query, options: options) != nil
+            }
+            return match != inverted ? line.id : nil
+        })
+    }
+
+    func copiedRows(_ selection: Set<Int>) -> String {
+        let standard = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"]
+        return lines.filter { selection.contains($0.id) }.map { line in
+            "Dialogue: " + standard.map { field($0, in: line) ?? "" }.joined(separator: ",")
+        }.joined(separator: "\n")
+    }
+
+    func pasteOver(_ selection: Set<Int>, input: String, keys: Set<String>) -> String? {
+        let target = lines.filter { selection.contains($0.id) }
+        let incoming = input.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+            .filter { !$0.isEmpty }
+        guard !target.isEmpty, !keys.isEmpty, !incoming.isEmpty else { return nil }
+        let standard = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"]
+        var rows = source
+        for (line, raw) in zip(target, incoming) {
+            var fields = line.fields
+            if raw.lowercased().hasPrefix("dialogue:") {
+                let data = raw.dropFirst(9).drop(while: { $0 == " " })
+                let parts = data.split(separator: ",", maxSplits: 9, omittingEmptySubsequences: false)
+                guard parts.count == 10 else { return nil }
+                for (key, part) in zip(standard, parts) where keys.contains(key) {
+                    guard let index = columns.firstIndex(of: key) else { return nil }
+                    fields[index] = String(part)
+                }
+            } else {
+                guard keys == ["text"] else { return nil }
+                fields[fields.count - 1] = raw
+            }
+            let values = Dictionary(uniqueKeysWithValues: zip(columns, fields))
+            guard let begin = SubtitleLine.milliseconds(values["start"] ?? ""),
+                  let finish = SubtitleLine.milliseconds(values["end"] ?? ""), finish > begin,
+                  let layer = Int32(values["layer"] ?? ""), layer >= 0,
+                  !(values["style"] ?? "").isEmpty else { return nil }
+            rows[line.id] = "Dialogue: " + fields.joined(separator: ",")
+        }
+        return rows.joined(separator: newline)
+    }
+
     func styleFields(_ name: String) -> [String: String]? {
         guard let index = styleRows[name], Set(styleColumns).count == styleColumns.count else { return nil }
         let parts = source[index].drop(while: { $0 != ":" }).dropFirst().components(separatedBy: ",")
