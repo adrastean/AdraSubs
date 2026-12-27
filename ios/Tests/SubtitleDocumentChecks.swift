@@ -20,6 +20,23 @@ struct SubtitleDocumentChecks {
             ""
         ].joined(separator: "\r\n")
         let document = SubtitleDocument(source)
+        precondition(SubtitleLine.enteredSeconds("12,5") == 12500)
+        precondition(SubtitleLine.enteredSeconds("0.01") == 10)
+        precondition(SubtitleLine.enteredSeconds("125") == 125000)
+        for invalid in ["", "-2", "3.321", "3600000", "2,1.2", "NaN"] {
+            precondition(SubtitleLine.enteredSeconds(invalid) == nil)
+        }
+        let styled = SubtitleDocument("[V4+ Styles]\nFormat: Name, Bold\nStyle: Default,-1")
+        var formatted = document.lines[0]
+        precondition(styled.formatState("b", line: formatted) == .on)
+        formatted.text = styled.toggling("b", line: formatted)
+        precondition(styled.formatState("b", line: formatted) == .off)
+        precondition(formatted.text == #"{\b0\i1}Hello, world"#)
+        formatted.text = #"{\b0\bord2}A{\r\t(\b0)}B"#
+        precondition(styled.formatState("b", line: formatted) == .mixed)
+        formatted.text = styled.toggling("b", line: formatted)
+        precondition(styled.formatState("b", line: formatted) == .on)
+        precondition(formatted.text == #"{\b1\bord2}A{\r\b1\t(\b0)}B"#)
         precondition(document.script == source && document.lines.count == 2)
         var edited = document.lines[0]
         edited.start = 1130

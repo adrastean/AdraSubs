@@ -14,6 +14,17 @@ struct SubtitleLine: Identifiable, Equatable {
                ms / 60000 % 60, ms / 1000 % 60, ms / 10 % 100)
     }
 
+    static func enteredSeconds(_ input: String) -> Int64? {
+        let parts = input.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: ",", with: ".").components(separatedBy: ".")
+        guard parts.count <= 2, let seconds = Int64(parts[0]), (0..<3_600_000).contains(seconds),
+              parts[0].allSatisfy({ $0.isNumber }) else { return nil }
+        let fraction = parts.count == 2 ? parts[1] : ""
+        guard fraction.count <= 2, fraction.allSatisfy({ $0.isNumber }),
+              let hundredths = Int64((fraction + "00").prefix(2)) else { return nil }
+        return seconds * 1000 + hundredths * 10
+    }
+
     static func milliseconds(_ value: String) -> Int64? {
         let parts = value.trimmingCharacters(in: .whitespaces).components(separatedBy: ":")
         guard parts.count == 3, let hours = Int64(parts[0]), hours >= 0, hours <= 999,

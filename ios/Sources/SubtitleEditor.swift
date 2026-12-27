@@ -3,6 +3,8 @@ import UIKit
 
 struct SubtitleEditor: View {
     @ObservedObject var model: PlayerViewModel
+    @State private var lastRow: Int?
+    @FocusState private var typing: Bool
     @State private var confirmDelete = false
     @State private var shift = ""
     @State private var showShift = false
@@ -19,17 +21,21 @@ struct SubtitleEditor: View {
 
     var body: some View {
         Group {
-            if let line = Binding($model.draft) {
+            if let line = model.draftBinding {
                 ScrollView {
                     editor(line)
                 }
                 .scrollDismissesKeyboard(.interactively)
             } else {
                 VStack(spacing: 0) {
-                    HStack {
-                        Text(selecting ? "\(selected.count) seçili" : "Satırlar · \(model.document.lines.count)")
+                    HStack(spacing: 2) {
+                        Text(selecting ? "\(selected.count) seçili" : "Satırlar \(model.document.lines.count)")
                             .font(.subheadline.bold())
-                        Spacer()
+                        Spacer(minLength: 0)
+                        if selecting {
+                            Button("Bitti") { selecting = false; selected.removeAll() }
+                                .frame(minHeight: 44)
+                        }
                         Menu {
                             Button(selecting ? "Seçimi bitir" : "Satır seç") {
                                 selecting.toggle()
@@ -71,32 +77,46 @@ struct SubtitleEditor: View {
                         }
                         .disabled(model.document.lines.isEmpty)
                         .accessibilityLabel("Satır araçları")
-                        Button(action: model.undo) {
-                            Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44)
+                        if !selecting {
+                            Button(action: model.undo) {
+                                Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel("Geri al")
+                            .disabled(!model.canUndo)
+                            Button(action: model.redo) {
+                                Image(systemName: "arrow.uturn.forward").frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel("Yinele")
+                            .disabled(!model.canRedo)
+                            Button(action: model.addLine) {
+                                Label("Ekle", systemImage: "plus").frame(minHeight: 44)
+                            }
                         }
-                        .accessibilityLabel("Geri al")
-                        .disabled(!model.canUndo)
-                        Button(action: model.redo) {
-                            Image(systemName: "arrow.uturn.forward").frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("Yinele")
-                        .disabled(!model.canRedo)
-                        Button(action: model.addLine) {
-                            Label("Ekle", systemImage: "plus").frame(minHeight: 44)
-                        }
-                        .disabled(selecting)
                     }
-                    ScrollView {
-                        LazyVStack(spacing: 6) {
-                            ForEach(model.document.lines) { line in
-                                row(line)
+                    if model.document.lines.isEmpty {
+                        Spacer()
+                        Button("İlk satırı ekle", action: model.addLine).buttonStyle(.bordered)
+                        Spacer()
+                    } else {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                LazyVStack(spacing: 0) {
+                                    ForEach(Array(model.document.lines.enumerated()), id: \.element.id) { index, line in
+                                        row(line, number: index + 1).id(line.id)
+                                        Divider()
+                                    }
+                                }
+                                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .onAppear {
+                                if let lastRow { proxy.scrollTo(lastRow, anchor: .center) }
                             }
                         }
                     }
                 }
             }
         }
-        .tint(.mint)
         .onChange(of: model.document.script) { _ in
             selected.removeAll()
             selecting = false
@@ -133,33 +153,48 @@ struct SubtitleEditor: View {
         model.commitEdit(model.document.editing(selected, transform: transform))
     }
 
-    private func row(_ line: SubtitleLine) -> some View {
+    private func row(_ line: SubtitleLine, number: Int) -> some View {
         let active = line.start <= model.currentTimeMs && model.currentTimeMs < line.end
         return Button {
             if selecting {
                 if selected.contains(line.id) { selected.remove(line.id) }
                 else { selected.insert(line.id) }
-            } else { model.edit(line) }
+            } else {
+                lastRow = line.id
+                model.edit(line)
+            }
         } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
+            HStack(spacing: 10) {
+                Group {
                     if selecting {
                         Image(systemName: selected.contains(line.id) ? "checkmark.circle.fill" : "circle")
+                    } else {
+                        Text("\(number)").font(.caption.monospacedDigit().bold())
                     }
-                    Text("\(SubtitleLine.timestamp(line.start)) → \(SubtitleLine.timestamp(line.end))")
-                        .monospacedDigit()
-                    Spacer()
-                    Text(line.style).lineLimit(1)
                 }
-                .font(.caption)
-                .foregroundStyle(active ? Color.mint : Color.secondary)
-                Text(line.text.isEmpty ? "Boş satır" : line.text)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                .frame(minWidth: 26)
+                .foregroundStyle(active || selecting ? Color.indigo : Color.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text("\(SubtitleLine.timestamp(line.start)) → \(SubtitleLine.timestamp(line.end))")
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
+                        Spacer(minLength: 0)
+                        Text(line.style).lineLimit(1)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(active ? Color.indigo : Color.secondary)
+                    let clean = ASSOverrides.blocks(line.text).filter { !$0.1 }.map { $0.0 }.joined()
+                        .replacingOccurrences(of: "\\N", with: " ↵ ")
+                    Text(clean.isEmpty ? (line.text.isEmpty ? "Boş satır" : line.text) : clean)
+                        .font(.callout).lineLimit(2).multilineTextAlignment(.leading)
+                }
             }
             .padding(10)
-            .background(active ? Color.mint.opacity(0.12) : Color.white.opacity(0.06),
-                        in: RoundedRectangle(cornerRadius: 10))
+            .background(Color.indigo.opacity(active || selected.contains(line.id) ? 0.12 : 0))
+            .overlay(alignment: .leading) {
+                if active { Rectangle().fill(Color.indigo).frame(width: 3) }
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -170,9 +205,17 @@ struct SubtitleEditor: View {
         let position = model.playhead
         return VStack(spacing: 8) {
             HStack {
-                Button("İptal", action: model.cancelEdit)
+                Text(existing.map { "Satır \($0 + 1)" } ?? "Yeni satır").font(.headline)
                 Spacer()
+                Menu {
+                    ForEach(model.document.styles, id: \.self) { style in
+                        Button(style) { line.wrappedValue.style = style }
+                    }
+                } label: {
+                    Label(item.style, systemImage: "paintbrush").lineLimit(1)
+                }
                 if let existing {
+                    let nextLine = model.document.lines.dropFirst(existing + 1).first
                     Menu {
                         Button("Çoğalt") { model.apply([item, item]) }
                         Button("Oynatma konumunda böl") {
@@ -183,9 +226,8 @@ struct SubtitleEditor: View {
                             model.apply([first, second])
                         }
                         .disabled(position <= item.start || position >= item.end)
-                        if existing + 1 < model.document.lines.count {
+                        if let next = nextLine {
                             Button("Sonrakiyle birleştir") {
-                                let next = model.document.lines[existing + 1]
                                 var merged = item
                                 merged.start = min(item.start, next.start)
                                 merged.end = max(item.end, next.end)
@@ -195,27 +237,31 @@ struct SubtitleEditor: View {
                         }
                         Button("Sil", role: .destructive) { confirmDelete = true }
                     } label: {
-                        Label("İşlemler", systemImage: "ellipsis.circle")
+                        Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
                     }
+                    .accessibilityLabel("Satır işlemleri")
                 }
-                Button("Uygula") { model.apply([item]) }
-                    .buttonStyle(.borderedProminent)
-                    .foregroundStyle(.black)
+                if typing {
+                    Button { typing = false } label: {
+                        Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Klavyeyi kapat")
+                }
             }
             TextField("Altyazı metni", text: line.text, axis: .vertical)
                 .lineLimit(2...5)
-                .textFieldStyle(.roundedBorder)
+                .font(.body)
+                .focused($typing)
+                .padding(12)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).stroke(typing ? Color.indigo : Color(uiColor: .separator)) }
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-            HStack {
-                ForEach(["b", "i", "u", "s"], id: \.self) { tag in
-                    Button {
-                        line.wrappedValue.text = "{\\\(tag)1}" + line.wrappedValue.text + "{\\\(tag)0}"
-                    } label: {
-                        Image(systemName: ["b": "bold", "i": "italic", "u": "underline", "s": "strikethrough"][tag] ?? "textformat")
-                            .frame(maxWidth: .infinity, minHeight: 36)
-                    }
-                }
+            HStack(spacing: 4) {
+                formatButton("b", "bold", "Kalın", line)
+                formatButton("i", "italic", "İtalik", line)
+                formatButton("u", "underline", "Altı çizili", line)
+                formatButton("s", "strikethrough", "Üstü çizili", line)
                 Menu("Etiket") {
                     Button("Satır sonu") { line.wrappedValue.text += "\\N" }
                     Button("Solma") { line.wrappedValue.text = "{\\fad(300,300)}" + line.wrappedValue.text }
@@ -223,8 +269,19 @@ struct SubtitleEditor: View {
                     Button("Ortada") { line.wrappedValue.text = "{\\an5}" + line.wrappedValue.text }
                 }
             }
-            timing("Başlangıç", line.start)
-            timing("Bitiş", line.end)
+            VStack(spacing: 4) {
+                LineTiming(title: "Başlangıç", time: line.start, playhead: model.playhead, seek: model.seek)
+                Divider()
+                LineTiming(title: "Bitiş", time: line.end, playhead: model.playhead, seek: model.seek)
+            }
+            .padding(8)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            if item.end <= item.start {
+                Text("Bitiş, başlangıçtan sonra olmalı.").foregroundStyle(.red)
+            } else {
+                Text("Süre  \(SubtitleLine.timestamp(item.end - item.start))")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
             HStack {
                 Button { model.stepFrame(-1) } label: { Image(systemName: "backward.frame.fill") }
                     .disabled(!model.hasVideo)
@@ -243,16 +300,7 @@ struct SubtitleEditor: View {
             if let url = model.videoURL {
                 AudioTimeline(model: model, line: line, url: url)
             }
-            HStack {
-                Menu(item.style) {
-                    ForEach(model.document.styles, id: \.self) { style in
-                        Button(style) { line.wrappedValue.style = style }
-                    }
-                }
-                Spacer()
-                Stepper("Katman \(item.layer)", value: line.layer, in: 0...Int(Int32.max))
-                    .fixedSize()
-            }
+            Stepper("Katman \(item.layer)", value: line.layer, in: 0...Int(Int32.max))
         }
         .font(.subheadline)
         .sheet(isPresented: $showKaraoke) { KaraokeEditor(model: model, line: line) }
@@ -261,21 +309,27 @@ struct SubtitleEditor: View {
         }
     }
 
-    private func timing(_ label: String, _ time: Binding<Int64>) -> some View {
-        HStack {
-            Button { model.seek(to: time.wrappedValue) } label: {
-                VStack(alignment: .leading) {
-                    Text(label).font(.caption).foregroundStyle(.secondary)
-                    Text(SubtitleLine.timestamp(time.wrappedValue)).monospacedDigit()
+    private func formatButton(_ tag: String, _ icon: String, _ label: String,
+                              _ line: Binding<SubtitleLine>) -> some View {
+        let state = model.document.formatState(tag, line: line.wrappedValue)
+        return Button {
+            line.wrappedValue.text = model.document.toggling(tag, line: line.wrappedValue)
+        } label: {
+            Image(systemName: icon)
+                .font(.body)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(state == .on ? Color.white : Color.primary)
+                .background(state == .on ? Color.indigo : Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 9))
+                .overlay(alignment: .topTrailing) {
+                    if state != .off {
+                        Image(systemName: state == .on ? "checkmark" : "minus")
+                            .font(.caption2.bold()).padding(4)
+                            .foregroundStyle(state == .on ? Color.white : Color.indigo)
+                    }
                 }
-            }
-            Spacer()
-            Stepper(label, value: time, in: 0...3_599_999_990, step: 10)
-                .labelsHidden()
-            Button("Şimdi") { time.wrappedValue = model.playhead }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("\(label) zamanını oynatma konumuna ayarla")
         }
-        .frame(minHeight: 44)
+        .accessibilityLabel(label)
+        .accessibilityValue(state == .on ? "Açık" : state == .mixed ? "Kısmen" : "Kapalı")
     }
 }

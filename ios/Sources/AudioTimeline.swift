@@ -152,8 +152,8 @@ struct AudioTimeline: View {
                 }
                 .background(Color.black)
                 .overlay {
-                    if error { Text("Ses okunamadı").font(.caption) }
-                    else if audio == nil { ProgressView() }
+                    if error { Text("Ses okunamadı").font(.caption).foregroundStyle(.white) }
+                    else if audio == nil { ProgressView().tint(.white) }
                 }
                 .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
                     guard width > 0 else { return }

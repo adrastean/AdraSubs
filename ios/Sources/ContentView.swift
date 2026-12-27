@@ -28,6 +28,7 @@ struct ContentView: View {
     @StateObject private var model = PlayerViewModel()
     @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("appearance") private var appearance = "system"
     @State private var choosingVideo = false
     @State private var showImporter = false
     @State private var showExporter = false
@@ -44,7 +45,7 @@ struct ContentView: View {
         GeometryReader { geometry in
             let landscape = geometry.size.width > 550
             VStack(spacing: 8) {
-                if visual, let draft = Binding($model.draft) {
+                if visual, let draft = model.draftBinding {
                     HStack {
                         Button("İptal") { draft.wrappedValue.text = beforeVisual; visual = false }
                         Spacer()
@@ -78,11 +79,10 @@ struct ContentView: View {
                     ), in: Double(draft.wrappedValue.start)...Double(max(draft.wrappedValue.start + 1, draft.wrappedValue.end)))
                     Text(timecode(model.currentTimeMs)).monospacedDigit()
                 } else {
-                    HStack {
-                        Text("SubForge")
-                            .font(.title2.bold())
-                        Spacer()
-                        if let line = model.draft {
+                    if let line = model.draft {
+                        HStack {
+                            Button("İptal", action: model.cancelEdit).frame(minHeight: 44)
+                            Spacer()
                             Button {
                                 beforeVisual = line.text
                                 visual = true
@@ -90,43 +90,25 @@ struct ContentView: View {
                                 Label("Görsel", systemImage: "move.3d").frame(minHeight: 44)
                             }
                             .disabled(!line.isValid)
-                        } else {
-                            Button { showStyles = true } label: {
-                                Image(systemName: "paintbrush").frame(width: 44, height: 44)
-                            }
-                            .disabled(model.draft != nil)
-                            .accessibilityLabel("Stil yöneticisi")
-                            Menu {
-                                Button("Yeni .ass") { replaceDocument(new: true) }
-                                Button("Kaydet") {
-                                    if model.subtitleURL == nil { export() } else { model.save() }
-                                }
-                                Button("Farklı Kaydet") { export() }
-                                Button("SRT dışa aktar") { export(srt: true) }
-                                    .disabled(model.document.lines.isEmpty)
-                            } label: {
-                                Label("Dosya", systemImage: model.hasChanges ? "doc.badge.ellipsis" : "doc")
-                                    .font(.subheadline)
-                                    .frame(minHeight: 44)
-                            }
-                            .disabled(model.draft != nil)
+                            Spacer()
+                            Button("Uygula") { model.apply([line]) }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!line.isValid)
                         }
-                        Text("Rust \(engineVersion())")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.mint)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(.mint.opacity(0.12), in: Capsule())
-                            .accessibilityHint(Text(engineGreeting()))
+                        .font(.subheadline.weight(.semibold))
+                    } else {
+                        projectBar
                     }
 
                     let layout = landscape
                         ? AnyLayout(HStackLayout(spacing: 20))
-                        : AnyLayout(VStackLayout(spacing: 20))
+                        : AnyLayout(VStackLayout(spacing: 4))
                     layout {
                         preview
-                            .frame(height: landscape ? nil : min(220, geometry.size.height * 0.25))
-                        VStack(spacing: 8) {
+                            .frame(height: landscape ? nil : min(220, geometry.size.height * (model.draft == nil ? 0.28 : 0.22)))
+                            .background(.black, in: RoundedRectangle(cornerRadius: 12))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        VStack(spacing: 2) {
                             controls
                             SubtitleEditor(model: model)
                         }
@@ -135,9 +117,9 @@ struct ContentView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.top, 4)
         }
-        .background(Color(white: 0.06).ignoresSafeArea())
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .onChange(of: scenePhase) { phase in
             if phase != .active { model.saveRecovery() }
         }
@@ -208,7 +190,7 @@ struct ContentView: View {
                         .resizable()
                         .allowsHitTesting(false)
                 }
-                if visual, let line = Binding($model.draft) {
+                if visual, let line = model.draftBinding {
                     VisualEditor(model: model, line: line, tool: $tool, size: size)
                 }
             }
@@ -246,58 +228,83 @@ struct ContentView: View {
         ))
     }
 
-    private var controls: some View {
-        VStack(spacing: 4) {
-            HStack {
-                Text(timecode(model.currentTimeMs))
-                Spacer()
-                Text(timecode(model.durationMs))
-                    .foregroundStyle(.secondary)
+    private var projectBar: some View {
+        HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.subtitleURL?.lastPathComponent ?? "SubForge")
+                    .font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(model.statusMessage).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            .font(.subheadline.monospacedDigit())
-
-            Slider(
-                value: Binding(
-                    get: { Double(model.currentTimeMs) },
-                    set: { model.seek(to: Int64($0.rounded())) }
-                ),
-                in: ClosedRange(uncheckedBounds: (0, Double(model.durationMs)))
-            )
-            .accessibilityLabel("Zaman çizelgesi")
-            .accessibilityValue(timecode(model.currentTimeMs))
-
-            HStack(spacing: 10) {
-                Button { model.togglePlayback() } label: {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .frame(width: 48, height: 48)
-                        .background(.mint, in: Circle())
-                        .foregroundStyle(.black)
-                }
-                .accessibilityLabel(model.isPlaying ? "Duraklat" : "Oynat")
-
-                Button { openPicker(video: true) } label: {
-                    Label("Video Seç", systemImage: "video")
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                }
-                Button { replaceDocument(new: false) } label: {
-                    Label("ASS / SRT", systemImage: "captions.bubble")
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                }
-                .disabled(model.draft != nil)
+            Spacer(minLength: 0)
+            Button { showStyles = true } label: {
+                Image(systemName: "paintbrush").frame(width: 44, height: 44)
             }
-            .font(.subheadline.weight(.semibold))
-            .buttonStyle(.plain)
-            .foregroundStyle(.mint)
-
-            if model.draft == nil {
-                Text(model.statusMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel("Stiller")
+            Menu {
+                Picker("Görünüm", selection: $appearance) {
+                    Text("Sistem").tag("system")
+                    Text("Açık").tag("light")
+                    Text("Koyu").tag("dark")
+                }
+            } label: {
+                Image(systemName: "circle.lefthalf.filled").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Görünüm")
+            Menu {
+                Button("Yeni .ass") { replaceDocument(new: true) }
+                Button("Altyazı aç") { replaceDocument(new: false) }
+                Button("Video aç") { openPicker(video: true) }
+                Divider()
+                Button("Kaydet") {
+                    if model.subtitleURL == nil { export() } else { model.save() }
+                }
+                Button("Farklı kaydet") { export() }
+                Button("SRT dışa aktar") { export(srt: true) }
+                    .disabled(model.document.lines.isEmpty)
+            } label: {
+                Label("Dosya", systemImage: model.hasChanges ? "doc.badge.ellipsis" : "doc")
+                    .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }
         }
-        .tint(.mint)
+    }
+
+    private var controls: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button(action: model.togglePlayback) {
+                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(model.isPlaying ? "Duraklat" : "Oynat")
+                Slider(value: Binding(
+                    get: { Double(model.currentTimeMs) },
+                    set: { model.seek(to: Int64($0.rounded())) }
+                ), in: 0...Double(max(1, model.durationMs)))
+                .accessibilityLabel("Zaman çizelgesi")
+                .accessibilityValue(timecode(model.currentTimeMs))
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(SubtitleLine.timestamp(model.currentTimeMs)).bold()
+                    Text(SubtitleLine.timestamp(model.durationMs)).foregroundStyle(.secondary)
+                }
+                .font(.caption.monospacedDigit())
+            }
+            if model.draft == nil {
+                HStack(spacing: 10) {
+                    Button { openPicker(video: true) } label: {
+                        Label("Video aç", systemImage: "video")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    Button { replaceDocument(new: false) } label: {
+                        Label("Altyazı aç", systemImage: "captions.bubble")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.borderless)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                .overlay { Rectangle().fill(Color(uiColor: .separator)).frame(width: 1, height: 22) }
+            }
+        }
     }
 
     private func export(srt: Bool = false) {

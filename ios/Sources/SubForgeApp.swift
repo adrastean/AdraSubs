@@ -2,10 +2,12 @@ import SwiftUI
 
 @main
 struct SubForgeApp: App {
+    @AppStorage("appearance") private var appearance = "system"
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
+                .tint(.indigo)
         }
     }
 }

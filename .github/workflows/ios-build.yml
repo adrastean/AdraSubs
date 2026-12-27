@@ -28,6 +28,15 @@ jobs:
             exit 1
           }
 
+      - name: Satır iptali, silme ve geri alma
+        run: |
+          swiftc ios/Sources/{PlayerViewModel,SubtitleDocument,ASSOverrides,SubRip}.swift ios/Tests/EditorChecks.swift -o "$RUNNER_TEMP/editor-checks" 2>"$RUNNER_TEMP/errors" || {
+            cat "$RUNNER_TEMP/errors"
+            grep 'error:' "$RUNNER_TEMP/errors" | sed 's/^/::error::/'
+            exit 1
+          }
+          "$RUNNER_TEMP/editor-checks"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios

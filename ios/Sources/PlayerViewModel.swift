@@ -1,16 +1,31 @@
 import AVFoundation
+import QuartzCore
 import SwiftUI
 
 @MainActor
 final class PlayerViewModel: ObservableObject {
     let player = AVPlayer()
     @Published private(set) var document = SubtitleDocument(LibAssRenderer.sampleASS)
-    @Published var draft: SubtitleLine? {
+    private var editSession = UUID()
+    @Published private(set) var draft: SubtitleLine? {
         didSet {
+            if draft == nil { editSession = UUID() }
             if draft == nil && looping { pause() }
             schedulePreview()
             autosave()
         }
+    }
+
+    // Text inputs can finish reading or writing after their editor has disappeared.
+    var draftBinding: Binding<SubtitleLine>? {
+        guard let snapshot = draft else { return nil }
+        let session = editSession
+        return Binding(get: {
+            self.editSession == session ? self.draft ?? snapshot : snapshot
+        }, set: { value in
+            guard self.editSession == session, self.draft?.id == value.id else { return }
+            self.draft = value
+        })
     }
     @Published var editError: String?
     @Published private(set) var subtitleURL: URL?
@@ -232,7 +247,7 @@ final class PlayerViewModel: ObservableObject {
     @Published private(set) var durationMs: Int64 = 15_000
     @Published private(set) var currentTimeMs: Int64 = 0
     @Published private(set) var subtitleImage: CGImage?
-    @Published var statusMessage = "Örnek .ass yüklü • libass hazır"
+    @Published var statusMessage = "Örnek altyazı"
 
     private let renderer = LibAssRenderer(frameWidth: 1280, frameHeight: 720)
     private var timer: Timer?

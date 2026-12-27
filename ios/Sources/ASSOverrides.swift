@@ -62,6 +62,53 @@ enum ASSOverrides {
 }
 
 extension SubtitleDocument {
+    enum FormatState { case off, on, mixed }
+
+    func formatState(_ tag: String, line: SubtitleLine) -> FormatState {
+        let key = ["b": "bold", "i": "italic", "u": "underline", "s": "strikeout"][tag] ?? ""
+        func inherited(_ style: String) -> Bool {
+            (Int(styleFields(style)?[key] ?? "") ?? 0) != 0
+        }
+        var base = inherited(line.style)
+        var enabled = base
+        var first: Bool?
+        for (part, isTag) in ASSOverrides.blocks(line.text) {
+            if !isTag {
+                if let first, first != enabled { return .mixed }
+                first = enabled
+                continue
+            }
+            for token in ASSOverrides.tokens(part) {
+                if token.hasPrefix("\\r") {
+                    base = inherited(token.count == 2 ? line.style : String(token.dropFirst(2)))
+                    enabled = base
+                } else if token == "\\" + tag {
+                    enabled = base
+                } else if token.hasPrefix("\\" + tag), let value = Int(token.dropFirst(2)) {
+                    enabled = tag == "b" ? value == 1 || value == -1 || value >= 600 : value != 0
+                }
+            }
+        }
+        return (first ?? enabled) ? .on : .off
+    }
+
+    func toggling(_ tag: String, line: SubtitleLine) -> String {
+        let prefix = "\\" + tag
+        let command = prefix + (formatState(tag, line: line) == .on ? "0" : "1")
+        var result = ""
+        for (part, isTag) in ASSOverrides.blocks(line.text) {
+            if !isTag { result += part; continue }
+            var kept = ""
+            for token in ASSOverrides.tokens(part) {
+                if token == prefix || (token.hasPrefix(prefix) && Int(token.dropFirst(2)) != nil) { continue }
+                kept += token
+                if token.hasPrefix("\\r") { kept += command }
+            }
+            if !kept.isEmpty { result += "{" + kept + "}" }
+        }
+        return ASSOverrides.setting(command, replacing: [], in: result)
+    }
+
     var resolution: CGSize {
         var width = 0
         var height = 0
