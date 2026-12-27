@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-export IPHONEOS_DEPLOYMENT_TARGET=16.0
+unset SDKROOT IPHONEOS_DEPLOYMENT_TARGET
+IOS_VERSION=16.0
 FRAMEWORKS="$ROOT_DIR/ios/Frameworks"
 XCFRAMEWORK="$FRAMEWORKS/LibAss.xcframework"
 SLICE="$XCFRAMEWORK/ios-arm64"
@@ -28,11 +29,18 @@ cd "$BUILD_DIR"
 
 export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
 unset PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR
+MACOS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+MACOS_CC="$(xcrun --sdk macosx --find clang)"
 SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
 CLANG="$(xcrun --sdk iphoneos --find clang)"
 CLANGXX="$(xcrun --sdk iphoneos --find clang++)"
 JOBS="$(sysctl -n hw.ncpu)"
-TARGET="arm64-apple-ios$IPHONEOS_DEPLOYMENT_TARGET"
+TARGET="arm64-apple-ios$IOS_VERSION"
+
+host_env() {
+    env -u SDKROOT -u IPHONEOS_DEPLOYMENT_TARGET \
+        -u CC -u CXX -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS "$@"
+}
 
 download() {
     mkdir -p "$1"
@@ -47,12 +55,14 @@ download libass https://github.com/libass/libass/releases/download/0.17.3/libass
 build_autotools() (
     cd "$1"
     shift
-    export CC="$CLANG -target $TARGET -isysroot $SDK"
-    export CFLAGS="-O2"
-    ./configure --host=aarch64-apple-darwin --prefix="$PREFIX" \
+    host_env CC="$CLANG -target $TARGET -isysroot $SDK" CFLAGS="-O2" \
+        CC_BUILD="$MACOS_CC -isysroot $MACOS_SDK" \
+        ./configure --host=aarch64-apple-darwin --prefix="$PREFIX" \
         --disable-shared --enable-static "$@"
-    make -j"$JOBS"
-    make install
+    host_env make -j"$JOBS" CC_BUILD="$MACOS_CC -isysroot $MACOS_SDK" \
+        CCexe="$MACOS_CC -isysroot $MACOS_SDK"
+    host_env make install CC_BUILD="$MACOS_CC -isysroot $MACOS_SDK" \
+        CCexe="$MACOS_CC -isysroot $MACOS_SDK"
 )
 
 build_autotools freetype --without-harfbuzz --without-png --without-bzip2 \
@@ -80,10 +90,10 @@ EOF
 build_meson() {
     local name="$1"
     shift
-    meson setup "$name-build" "$name" --cross-file "$BUILD_DIR/ios.ini" \
+    host_env meson setup "$name-build" "$name" --cross-file "$BUILD_DIR/ios.ini" \
         --prefix "$PREFIX" --libdir lib --buildtype release --default-library static "$@"
-    meson compile -C "$name-build" -j "$JOBS"
-    meson install -C "$name-build"
+    host_env meson compile -C "$name-build" -j "$JOBS"
+    host_env meson install -C "$name-build"
 }
 
 build_meson fribidi -Ddocs=false -Dtests=false -Dbin=false
