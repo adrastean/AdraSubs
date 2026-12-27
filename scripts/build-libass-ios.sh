@@ -39,7 +39,7 @@ download() {
     curl -fsSL --retry 3 "$2" | tar -xf - --strip-components=1 -C "$1"
 }
 
-download freetype https://github.com/freetype/freetype/archive/refs/tags/VER-2-13-3.tar.gz
+download freetype https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.gz
 download fribidi https://github.com/fribidi/fribidi/releases/download/v1.0.16/fribidi-1.0.16.tar.xz
 download harfbuzz https://github.com/harfbuzz/harfbuzz/releases/download/11.2.1/harfbuzz-11.2.1.tar.xz
 download libass https://github.com/libass/libass/releases/download/0.17.3/libass-0.17.3.tar.xz
@@ -55,7 +55,6 @@ build_autotools() (
     make install
 )
 
-(cd freetype && sh autogen.sh)
 build_autotools freetype --without-harfbuzz --without-png --without-bzip2 \
     --without-brotli --without-old-mac-fonts --with-zlib=yes
 
