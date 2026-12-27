@@ -16,6 +16,7 @@ struct SubtitleEditor: View {
     @State private var showColor = false
     @State private var showComments = false
     @State private var showSpelling = false
+    @State private var showAutomation = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var selecting = false
     @State private var selected: Set<Int> = []
@@ -57,6 +58,8 @@ struct SubtitleEditor: View {
                             }
                             Button(ui("Bul ve değiştir")) { showFind = true }
                             Button(ui("Yazım denetimi")) { showSpelling = true }
+                            Button(ui("Otomasyon", "Automation")) { showAutomation = true }
+                                .disabled(model.document.lines.isEmpty)
                             Menu(ui("Satırları sırala")) {
                                 ForEach(["start", "end", "layer", "style", "name", "effect"], id: \.self) { key in
                                     let titles = ["start": "Başlangıç", "end": "Bitiş", "layer": "Katman",
@@ -148,6 +151,7 @@ struct SubtitleEditor: View {
             selecting = false
         }
         .sheet(isPresented: $showFind) { TextTools(model: model, selection: selected) }
+        .sheet(isPresented: $showAutomation) { AutomationView(model: model, selection: selected) }
         .sheet(isPresented: $showComments) { CommentsView(model: model) }
         .sheet(isPresented: $showSpelling) { SpellChecker(model: model, selection: selected) }
         .sheet(isPresented: $showTiming) { TimingEditor(model: model, selection: selected) }

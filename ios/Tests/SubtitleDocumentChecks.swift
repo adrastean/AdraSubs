@@ -38,6 +38,18 @@ struct SubtitleDocumentChecks {
         precondition(styled.formatState("b", line: formatted) == .on)
         precondition(formatted.text == #"{\b1\bord2}A{\r\b1\t(\b0)}B"#)
         precondition(document.script == source && document.lines.count == 2)
+        var song = document.lines[0]
+        song.text = #"{\an8}{\k20}Mer{\k30}haba"#
+        let timed = KaraokeTrack(song)
+        let template = #"{\kf$kdur\t($START,$end,\blur$i)}"#
+        precondition(KaraokeTemplate.render(template, track: timed) == #"{\an8}{\kf20\t(0,200,\blur1)}Mer{\kf30\t(200,500,\blur2)}haba"#)
+        precondition(KaraokeTemplate.render(#"{\k$bad}"#, track: timed) == nil)
+        for preset in KaraokeTemplate.presets {
+            let result = KaraokeTemplate.render(preset, track: timed)!
+            precondition(!result.contains("$") && result.hasSuffix("haba"))
+            song.text = result
+            precondition(KaraokeTrack(song).boundaries == timed.boundaries)
+        }
         let commented = SubtitleDocument(document.commenting([document.lines[0].id]))
         precondition(commented.lines.count == 1 && commented.comments.count == 2)
         precondition(commented.commenting([document.lines[0].id], restore: true) == source)

@@ -7,6 +7,10 @@ struct KaraokeEditor: View {
     @State private var track: KaraokeTrack
     @State private var selected = 0
     @State private var splitting = false
+    @State private var preset = -1
+    private var previewText: String? {
+        preset < 0 ? track.text : KaraokeTemplate.render(KaraokeTemplate.presets[preset], track: track)
+    }
     @State private var original: String
     @State private var applied = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -32,6 +36,13 @@ struct KaraokeEditor: View {
                             Text(SubtitleLine.timestamp(line.end - line.start)).monospacedDigit()
                         }
                         syllableStrip
+                        Picker(ui("Şablon", "Template"), selection: $preset) {
+                            Text(ui("Hece ayarları", "Per syllable")).tag(-1)
+                            ForEach(KaraokeTemplate.presets.indices, id: \.self) { index in
+                                Text(effectName(index)).tag(index)
+                            }
+                        }
+                        if previewText == nil { Text(ui("Satır çok uzun", "Line too long")) }
                         controls
                     } else {
                         Text(ui("Önce satıra metin ekleyin."))
@@ -49,13 +60,13 @@ struct KaraokeEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(ui("Uygula")) {
                         applied = true
-                        line.text = track.text
+                        line.text = previewText ?? track.text
                         dismiss()
                     }
-                    .disabled(track.parts.isEmpty)
+                    .disabled(track.parts.isEmpty || previewText == nil)
                 }
             }
-            .onChange(of: track.text) { line.text = $0 }
+            .onChange(of: previewText) { if let text = $0 { line.text = text } }
             .onDisappear {
                 model.pause()
                 if !applied { line.text = original }
@@ -119,6 +130,7 @@ struct KaraokeEditor: View {
                 Text(ui("Kenar")).tag("ko")
             }
             .pickerStyle(.segmented)
+            .disabled(preset >= 0)
             if index + 1 < track.parts.count {
                 let lower = times[index]
                 let upper = times[index + 2]

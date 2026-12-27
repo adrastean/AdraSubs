@@ -98,3 +98,45 @@ struct KaraokeTrack {
         parts[index].duration = times[index + 1] - time
     }
 }
+
+// Line templates emit ASS override tags before each syllable, keeping the original text.
+enum KaraokeTemplate {
+    static let presets = [
+        #"{\kf$kdur}"#,
+        #"{\ko$kdur}"#,
+        #"{\kf$kdur\fscx100\fscy100\t($start,$mid,\fscx122\fscy122)\t($mid,$end,\fscx100\fscy100)}"#,
+        #"{\kf$kdur\blur0\t($start,$mid,\blur4)\t($mid,$end,\blur0)}"#,
+        #"{\kf$kdur\bord2\t($start,$mid,\bord5\3c&HFFAA33&)\t($mid,$end,\bord2)}"#
+    ]
+
+    static func render(_ pattern: String, track: KaraokeTrack) -> String? {
+        guard pattern.utf8.count <= 2048, pattern.hasPrefix("{"), pattern.hasSuffix("}"),
+              !pattern.contains(where: \.isNewline), !pattern.contains("!"),
+              ASSOverrides.blocks(pattern).allSatisfy({ $0.1 && !$0.0.contains("{") }),
+              !track.parts.isEmpty else { return nil }
+        let times = track.boundaries
+        var output = track.leadingText
+        for (index, part) in track.parts.enumerated() {
+            let start = times[index] * 10
+            let end = times[index + 1] * 10
+            let vars: [String: Int64] = [
+                "start": start, "sstart": start, "end": end, "send": end, "mid": (start + end) / 2,
+                "dur": end - start, "sdur": end - start, "kdur": part.duration,
+                "i": Int64(index + 1), "si": Int64(index + 1), "syls": Int64(track.parts.count)
+            ]
+            var rest = pattern[...]
+            while let marker = rest.firstIndex(of: "$") {
+                output += rest[..<marker]
+                rest = rest[rest.index(after: marker)...]
+                let name = rest.prefix { $0.isLetter }
+                guard let value = vars[name.lowercased()] else { return nil }
+                output += String(value)
+                rest = rest.dropFirst(name.count)
+            }
+            output += rest
+            output += part.text
+            guard output.utf8.count <= 256 * 1024 else { return nil }
+        }
+        return output
+    }
+}
