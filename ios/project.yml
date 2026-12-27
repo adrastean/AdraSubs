@@ -16,6 +16,12 @@ targets:
     dependencies:
       - framework: Frameworks/SubForgeCoreFFI.xcframework
         embed: false
+      - framework: Frameworks/LibAss.xcframework
+        embed: false
+      - sdk: CoreText.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreGraphics.framework
+      - sdk: UniformTypeIdentifiers.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.proflightdesign.subforge
@@ -26,11 +32,14 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         SWIFT_INCLUDE_PATHS: "$(inherited) $(BUILT_PRODUCTS_DIR)/include"
+        OTHER_LDFLAGS: "$(inherited) -lc++ -lz -liconv"
         ENABLE_BITCODE: NO
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: SubForge
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+        INFOPLIST_KEY_UIFileSharingEnabled: YES
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO

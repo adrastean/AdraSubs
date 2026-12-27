@@ -1,0 +1,173 @@
+import AVFoundation
+import SwiftUI
+
+@MainActor
+final class PlayerViewModel: ObservableObject {
+    let player = AVPlayer()
+    @Published private(set) var isPlaying = false
+    @Published private(set) var hasVideo = false
+    @Published private(set) var aspectRatio: CGFloat = 16 / 9
+    @Published private(set) var durationMs: Int64 = 15_000
+    @Published private(set) var currentTimeMs: Int64 = 0
+    @Published private(set) var subtitleImage: CGImage?
+    @Published var statusMessage = "Örnek .ass yüklü • libass hazır"
+
+    private let renderer = LibAssRenderer(frameWidth: 1280, frameHeight: 720)
+    private var timer: Timer?
+    private var startTime: CFTimeInterval = 0
+    private var scopedVideoURL: URL?
+    private var videoLoad: Task<Void, Never>?
+    private var pendingSeek: Int64?
+
+    init() {
+        guard renderer?.loadScript(LibAssRenderer.sampleASS) == true else {
+            statusMessage = "libass başlatılamadı."
+            return
+        }
+        render()
+    }
+
+    deinit {
+        timer?.invalidate()
+        videoLoad?.cancel()
+        scopedVideoURL?.stopAccessingSecurityScopedResource()
+    }
+
+    func updateFrameSize(width: Int, height: Int) {
+        renderer?.updateFrameSize(width: width, height: height)
+        render()
+    }
+
+    func togglePlayback() {
+        if isPlaying {
+            pause()
+            return
+        }
+        if currentTimeMs >= durationMs { seek(to: 0) }
+        isPlaying = true
+        if hasVideo {
+            player.play()
+        } else {
+            startTime = CACurrentMediaTime() - Double(currentTimeMs) / 1000
+        }
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func pause() {
+        player.pause()
+        timer?.invalidate()
+        timer = nil
+        isPlaying = false
+    }
+
+    func seek(to milliseconds: Int64) {
+        currentTimeMs = min(max(0, milliseconds), durationMs)
+        if hasVideo {
+            let target = currentTimeMs
+            pendingSeek = target
+            let time = CMTime(value: target, timescale: 1000)
+            player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                Task { @MainActor in
+                    if self?.pendingSeek == target {
+                        self?.pendingSeek = nil
+                    }
+                }
+            }
+        } else {
+            startTime = CACurrentMediaTime() - Double(currentTimeMs) / 1000
+        }
+        render()
+    }
+
+    private func tick() {
+        if hasVideo {
+            if let error = player.currentItem?.error {
+                pause()
+                statusMessage = error.localizedDescription
+                return
+            }
+            guard pendingSeek == nil else { return }
+            let seconds = player.currentTime().seconds
+            guard seconds.isFinite else { return }
+            currentTimeMs = min(durationMs, max(0, Int64((seconds * 1000).rounded())))
+            if currentTimeMs == durationMs { pause() }
+        } else {
+            let elapsed = Int64((CACurrentMediaTime() - startTime) * 1000)
+            currentTimeMs = max(0, elapsed) % durationMs
+        }
+        render()
+    }
+
+    private func render() {
+        guard let result = renderer?.renderFrame(atMs: currentTimeMs), result.changed else {
+            return
+        }
+        subtitleImage = result.image
+    }
+
+    func loadVideo(url: URL) {
+        videoLoad?.cancel()
+        statusMessage = "Video yükleniyor…"
+        videoLoad = Task { [weak self] in
+            let scoped = url.startAccessingSecurityScopedResource()
+            var keepAccess = false
+            defer {
+                if scoped && !keepAccess { url.stopAccessingSecurityScopedResource() }
+            }
+            do {
+                let asset = AVURLAsset(url: url)
+                let duration = try await asset.load(.duration).seconds
+                let tracks = try await asset.loadTracks(withMediaType: .video)
+                guard let track = tracks.first, duration.isFinite, duration > 0 else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                let size = try await track.load(.naturalSize)
+                let transform = try await track.load(.preferredTransform)
+                let displaySize = size.applying(transform)
+                guard abs(displaySize.width) > 0, abs(displaySize.height) > 0 else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.pause()
+                self.player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+                self.scopedVideoURL?.stopAccessingSecurityScopedResource()
+                self.scopedVideoURL = scoped ? url : nil
+                keepAccess = true
+                self.pendingSeek = nil
+                self.aspectRatio = abs(displaySize.width / displaySize.height)
+                self.durationMs = max(1, Int64((duration * 1000).rounded()))
+                self.currentTimeMs = 0
+                self.hasVideo = true
+                self.statusMessage = "Video yüklendi • \(url.lastPathComponent)"
+                self.render()
+            } catch {
+                if !Task.isCancelled {
+                    self?.statusMessage = "Video açılamadı • \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func loadASS(url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            let content = try String(contentsOf: url, encoding: .utf8)
+            guard renderer?.loadScript(content) == true else {
+                statusMessage = "Altyazı okunamadı. Geçerli bir .ass dosyası seçin."
+                return
+            }
+            subtitleImage = nil
+            render()
+            statusMessage = "Altyazı yüklendi • \(url.lastPathComponent)"
+        } catch {
+            statusMessage = "Altyazı açılamadı • \(error.localizedDescription)"
+        }
+    }
+}

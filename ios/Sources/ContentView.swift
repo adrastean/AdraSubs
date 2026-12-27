@@ -1,37 +1,195 @@
+import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
+@MainActor
 struct ContentView: View {
+    @StateObject private var model = PlayerViewModel()
+    @Environment(\.displayScale) private var displayScale
+    @State private var choosingVideo = false
+    @State private var showImporter = false
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("SubForge")
-                    .font(.largeTitle.bold())
+        GeometryReader { geometry in
+            let landscape = geometry.size.width > geometry.size.height
+            VStack(spacing: 16) {
+                HStack {
+                    Text("SubForge")
+                        .font(.title2.bold())
+                    Spacer()
+                    Text("Rust \(engineVersion())")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.mint)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.mint.opacity(0.12), in: Capsule())
+                        .accessibilityHint(Text(engineGreeting()))
+                }
 
-                Text("Aşama 1: CI & UniFFI Doğrulaması")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 12)
-
-                card("Rust çekirdeği", value: engineGreeting(), icon: "cpu")
-                card("Sürüm", value: engineVersion(), icon: "number")
+                let layout = landscape
+                    ? AnyLayout(HStackLayout(spacing: 20))
+                    : AnyLayout(VStackLayout(spacing: 20))
+                layout {
+                    preview
+                    controls
+                        .frame(width: landscape ? 300 : nil)
+                }
             }
-            .padding(24)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(Color(white: 0.06).ignoresSafeArea())
+        .fileImporter(
+            isPresented: $showImporter,
+            allowedContentTypes: choosingVideo ? [.movie] : [UTType(filenameExtension: "ass") ?? .data]
+        ) { result in
+            switch result {
+            case .success(let url):
+                if choosingVideo {
+                    model.loadVideo(url: url)
+                } else {
+                    model.loadASS(url: url)
+                }
+            case .failure(let error):
+                model.statusMessage = error.localizedDescription
+            }
+        }
     }
 
-    private func card(_ title: String, value: String, icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(title, systemImage: icon)
-                .font(.headline)
-                .foregroundStyle(.mint)
-
-            Text(value)
-                .font(.body.monospaced())
-                .fixedSize(horizontal: false, vertical: true)
+    private var preview: some View {
+        GeometryReader { geometry in
+            let width = min(geometry.size.width, geometry.size.height * model.aspectRatio)
+            let size = CGSize(
+                width: (width * displayScale).rounded() / displayScale,
+                height: (width / model.aspectRatio * displayScale).rounded() / displayScale
+            )
+            ZStack {
+                if model.hasVideo {
+                    VideoPlayerContainer(player: model.player)
+                } else {
+                    testCanvas
+                }
+                if let image = model.subtitleImage {
+                    Image(decorative: image, scale: 1.0)
+                        .resizable()
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onAppear { resize(size) }
+            .onChange(of: size) { resize($0) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func resize(_ size: CGSize) {
+        model.updateFrameSize(
+            width: Int((size.width * displayScale).rounded()),
+            height: Int((size.height * displayScale).rounded())
+        )
+    }
+
+    private var testCanvas: some View {
+        Canvas { context, size in
+            var grid = Path()
+            for x in stride(from: CGFloat.zero, to: size.width, by: 24) {
+                grid.move(to: CGPoint(x: x, y: 0))
+                grid.addLine(to: CGPoint(x: x, y: size.height))
+            }
+            for y in stride(from: CGFloat.zero, to: size.height, by: 24) {
+                grid.move(to: CGPoint(x: 0, y: y))
+                grid.addLine(to: CGPoint(x: size.width, y: y))
+            }
+            context.stroke(grid, with: .color(.white.opacity(0.08)), lineWidth: 0.5)
+        }
+        .background(LinearGradient(
+            colors: [Color(red: 0.10, green: 0.16, blue: 0.21), Color(white: 0.05)],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        ))
+    }
+
+    private var controls: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text(timecode(model.currentTimeMs))
+                Spacer()
+                Text(timecode(model.durationMs))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.subheadline.monospacedDigit())
+
+            Slider(
+                value: Binding(
+                    get: { Double(model.currentTimeMs) },
+                    set: { model.seek(to: Int64($0.rounded())) }
+                ),
+                in: ClosedRange(uncheckedBounds: (0, Double(model.durationMs)))
+            )
+            .accessibilityLabel("Zaman çizelgesi")
+            .accessibilityValue(timecode(model.currentTimeMs))
+
+            HStack(spacing: 10) {
+                Button { model.togglePlayback() } label: {
+                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                        .frame(width: 48, height: 48)
+                        .background(.mint, in: Circle())
+                        .foregroundStyle(.black)
+                }
+                .accessibilityLabel(model.isPlaying ? "Duraklat" : "Oynat")
+
+                Button { openPicker(video: true) } label: {
+                    Label("Video Seç", systemImage: "video")
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                }
+                Button { openPicker(video: false) } label: {
+                    Label(".ass Seç", systemImage: "captions.bubble")
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.plain)
+            .foregroundStyle(.mint)
+
+            Text(model.statusMessage)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .tint(.mint)
+    }
+
+    private func openPicker(video: Bool) {
+        choosingVideo = video
+        showImporter = true
+    }
+
+    private func timecode(_ milliseconds: Int64) -> String {
+        let seconds = Int(milliseconds / 1000)
+        return String(
+            format: "%02d:%02d:%02d.%03d",
+            seconds / 3600, seconds / 60 % 60, seconds % 60, Int(milliseconds % 1000)
+        )
+    }
+}
+
+struct VideoPlayerContainer: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class PlayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+    }
+
+    func makeUIView(context: Context) -> PlayerView {
+        let view = PlayerView()
+        let layer = view.layer as! AVPlayerLayer
+        layer.videoGravity = .resize
+        layer.player = player
+        return view
+    }
+
+    func updateUIView(_ view: PlayerView, context: Context) {
+        (view.layer as! AVPlayerLayer).player = player
     }
 }

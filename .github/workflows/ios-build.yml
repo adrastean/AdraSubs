@@ -31,6 +31,19 @@ jobs:
         with:
           workspaces: core
 
+      - uses: actions/cache@v4
+        id: libass-cache
+        with:
+          path: ios/Frameworks/LibAss.xcframework
+          key: libass-ios-arm64-${{ hashFiles('scripts/build-libass-ios.sh') }}
+
+      - name: libass derleme araçlarını kur
+        if: steps.libass-cache.outputs.cache-hit != 'true'
+        run: brew install pkg-config meson ninja cmake autoconf automake libtool
+
+      - name: libass XCFramework derle
+        run: bash scripts/build-libass-ios.sh
+
       - name: Rust, UniFFI ve XCFramework derle
         run: bash scripts/build-rust-ios.sh
 
