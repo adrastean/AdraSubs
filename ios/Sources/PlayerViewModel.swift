@@ -9,6 +9,54 @@ final class PlayerViewModel: ObservableObject {
         didSet { schedulePreview() }
     }
     @Published var editError: String?
+    @Published private(set) var subtitleURL: URL?
+    private var savedScript = LibAssRenderer.sampleASS
+    var hasChanges: Bool { document.script != savedScript }
+
+    func newDocument() {
+        let template = LibAssRenderer.sampleASS.components(separatedBy: "Dialogue:").first ?? ""
+        guard install(SubtitleDocument(template)) else { return }
+        resetHistory()
+        subtitleURL = nil
+        savedScript = template
+        statusMessage = "Yeni altyazı"
+    }
+
+    private func resetHistory() {
+        draft = nil
+        undoStack.removeAll()
+        redoStack.removeAll()
+    }
+
+    func saved(_ url: URL, script: String) {
+        subtitleURL = url
+        savedScript = script
+        statusMessage = "Kaydedildi • \(url.lastPathComponent)"
+    }
+
+    func save() {
+        guard let url = subtitleURL else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let script = document.script
+        var coordinationError: NSError?
+        var writeError: Error?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing,
+                                       error: &coordinationError) { destination in
+            do {
+                let original = try String(contentsOf: destination, encoding: .utf8)
+                guard original == savedScript else {
+                    editError = "Dosya dışarıda değiştirildi. Farklı Kaydet ile bir kopya oluşturun."
+                    return
+                }
+                try Data(script.utf8).write(to: destination, options: .atomic)
+                saved(url, script: script)
+            } catch { writeError = error }
+        }
+        if let error = writeError ?? coordinationError {
+            editError = "Kaydedilemedi • \(error.localizedDescription)"
+        }
+    }
     @Published private var undoStack: [SubtitleDocument] = []
     @Published private var redoStack: [SubtitleDocument] = []
     private var previewTask: Task<Void, Never>?
@@ -256,9 +304,9 @@ final class PlayerViewModel: ObservableObject {
         do {
             let content = try String(contentsOf: url, encoding: .utf8)
             guard install(SubtitleDocument(content)) else { return }
-            draft = nil
-            undoStack.removeAll()
-            redoStack.removeAll()
+            resetHistory()
+            subtitleURL = url
+            savedScript = content
             statusMessage = "Altyazı yüklendi • \(url.lastPathComponent)"
         } catch {
             statusMessage = "Altyazı açılamadı • \(error.localizedDescription)"

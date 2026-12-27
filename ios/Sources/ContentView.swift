@@ -2,12 +2,36 @@ import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
+private struct ASSFile: FileDocument {
+    static let type = UTType(filenameExtension: "ass", conformingTo: .data) ?? .data
+    static var readableContentTypes: [UTType] { [type] }
+    let script: String
+
+    init(script: String) { self.script = script }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents,
+              let text = String(data: bytes, encoding: .utf8) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        script = text
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(script.utf8))
+    }
+}
+
 @MainActor
 struct ContentView: View {
     @StateObject private var model = PlayerViewModel()
     @Environment(\.displayScale) private var displayScale
     @State private var choosingVideo = false
     @State private var showImporter = false
+    @State private var showExporter = false
+    @State private var exportFile: ASSFile?
+    @State private var confirmDiscard = false
+    @State private var creatingNew = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -17,6 +41,18 @@ struct ContentView: View {
                     Text("SubForge")
                         .font(.title2.bold())
                     Spacer()
+                    Menu {
+                        Button("Yeni .ass") { replaceDocument(new: true) }
+                        Button("Kaydet") {
+                            if model.subtitleURL == nil { export() } else { model.save() }
+                        }
+                        Button("Farklı Kaydet") { export() }
+                    } label: {
+                        Label("Dosya", systemImage: model.hasChanges ? "doc.badge.ellipsis" : "doc")
+                            .font(.subheadline)
+                            .frame(minHeight: 44)
+                    }
+                    .disabled(model.draft != nil)
                     Text("Rust \(engineVersion())")
                         .font(.caption.monospaced())
                         .foregroundStyle(.mint)
@@ -43,6 +79,20 @@ struct ContentView: View {
             .padding(.vertical, 10)
         }
         .background(Color(white: 0.06).ignoresSafeArea())
+        .confirmationDialog("Kaydedilmemiş değişiklikler var", isPresented: $confirmDiscard,
+                            titleVisibility: .visible) {
+            Button("Değişiklikleri bırak", role: .destructive) { replaceConfirmed() }
+            Button("İptal", role: .cancel) {}
+        }
+        .fileExporter(isPresented: $showExporter, document: exportFile, contentType: ASSFile.type,
+                      defaultFilename: model.subtitleURL?.lastPathComponent ?? "SubForge.ass") { result in
+            switch result {
+            case .success(let url):
+                if let exportFile { model.saved(url, script: exportFile.script) }
+            case .failure(let error):
+                model.editError = error.localizedDescription
+            }
+        }
         .alert("Altyazı", isPresented: Binding(
             get: { model.editError != nil },
             set: { if !$0 { model.editError = nil } }
@@ -53,7 +103,7 @@ struct ContentView: View {
         }
         .fileImporter(
             isPresented: $showImporter,
-            allowedContentTypes: choosingVideo ? [.movie] : [UTType(filenameExtension: "ass") ?? .data]
+            allowedContentTypes: choosingVideo ? [.movie] : [ASSFile.type]
         ) { result in
             switch result {
             case .success(let url):
@@ -154,7 +204,7 @@ struct ContentView: View {
                     Label("Video Seç", systemImage: "video")
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
-                Button { openPicker(video: false) } label: {
+                Button { replaceDocument(new: false) } label: {
                     Label(".ass Seç", systemImage: "captions.bubble")
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
@@ -173,6 +223,20 @@ struct ContentView: View {
             }
         }
         .tint(.mint)
+    }
+
+    private func export() {
+        exportFile = ASSFile(script: model.document.script)
+        showExporter = true
+    }
+
+    private func replaceDocument(new: Bool) {
+        creatingNew = new
+        if model.hasChanges { confirmDiscard = true } else { replaceConfirmed() }
+    }
+
+    private func replaceConfirmed() {
+        if creatingNew { model.newDocument() } else { openPicker(video: false) }
     }
 
     private func openPicker(video: Bool) {
