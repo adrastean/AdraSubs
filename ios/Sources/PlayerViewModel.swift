@@ -4,6 +4,49 @@ import SwiftUI
 @MainActor
 final class PlayerViewModel: ObservableObject {
     let player = AVPlayer()
+    @Published private(set) var document = SubtitleDocument(LibAssRenderer.sampleASS)
+    @Published var draft: SubtitleLine?
+    @Published var editError: String?
+
+    var playhead: Int64 { currentTimeMs / 10 * 10 }
+
+    func edit(_ line: SubtitleLine) {
+        pause()
+        seek(to: line.start)
+        draft = line
+    }
+
+    func addLine() {
+        pause()
+        draft = document.newLine(at: playhead)
+        if draft == nil { editError = "Bu dosyanın Events biçimi düzenlenemiyor." }
+    }
+
+    func apply(_ replacements: [SubtitleLine], removing next: SubtitleLine? = nil) {
+        guard let draft else { return }
+        guard replacements.allSatisfy(\.isValid) else {
+            editError = "Bitiş başlangıçtan sonra olmalı."
+            return
+        }
+        let updated = document.replacing(draft, with: replacements, alsoRemoving: next)
+        guard install(updated) else { return }
+        self.draft = nil
+        statusMessage = "Düzenleme uygulandı"
+    }
+
+    private func install(_ updated: SubtitleDocument) -> Bool {
+        guard renderer?.loadScript(updated.script) == true else {
+            editError = "Altyazı okunamadı."
+            return false
+        }
+        document = updated
+        if !hasVideo {
+            durationMs = max(15_000, updated.lines.map(\.end).max() ?? 0)
+            if currentTimeMs > durationMs { seek(to: durationMs) }
+        }
+        subtitleImage = renderer?.renderFrame(atMs: currentTimeMs).image
+        return true
+    }
     @Published private(set) var isPlaying = false
     @Published private(set) var hasVideo = false
     @Published private(set) var aspectRatio: CGFloat = 16 / 9
@@ -159,12 +202,8 @@ final class PlayerViewModel: ObservableObject {
         }
         do {
             let content = try String(contentsOf: url, encoding: .utf8)
-            guard renderer?.loadScript(content) == true else {
-                statusMessage = "Altyazı okunamadı. Geçerli bir .ass dosyası seçin."
-                return
-            }
-            subtitleImage = nil
-            render()
+            guard install(SubtitleDocument(content)) else { return }
+            draft = nil
             statusMessage = "Altyazı yüklendi • \(url.lastPathComponent)"
         } catch {
             statusMessage = "Altyazı açılamadı • \(error.localizedDescription)"

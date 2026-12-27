@@ -11,8 +11,8 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let landscape = geometry.size.width > geometry.size.height
-            VStack(spacing: 16) {
+            let landscape = geometry.size.width > 550
+            VStack(spacing: 8) {
                 HStack {
                     Text("SubForge")
                         .font(.title2.bold())
@@ -31,14 +31,26 @@ struct ContentView: View {
                     : AnyLayout(VStackLayout(spacing: 20))
                 layout {
                     preview
-                    controls
-                        .frame(width: landscape ? 300 : nil)
+                        .frame(height: landscape ? nil : min(220, geometry.size.height * 0.25))
+                    VStack(spacing: 8) {
+                        controls
+                        SubtitleEditor(model: model)
+                    }
+                    .frame(width: landscape ? 335 : nil)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
         .background(Color(white: 0.06).ignoresSafeArea())
+        .alert("Altyazı", isPresented: Binding(
+            get: { model.editError != nil },
+            set: { if !$0 { model.editError = nil } }
+        )) {
+            Button("Tamam", role: .cancel) {}
+        } message: {
+            Text(model.editError ?? "")
+        }
         .fileImporter(
             isPresented: $showImporter,
             allowedContentTypes: choosingVideo ? [.movie] : [UTType(filenameExtension: "ass") ?? .data]
@@ -110,7 +122,7 @@ struct ContentView: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 4) {
             HStack {
                 Text(timecode(model.currentTimeMs))
                 Spacer()
@@ -146,16 +158,19 @@ struct ContentView: View {
                     Label(".ass Seç", systemImage: "captions.bubble")
                         .frame(maxWidth: .infinity, minHeight: 48)
                 }
+                .disabled(model.draft != nil)
             }
             .font(.subheadline.weight(.semibold))
             .buttonStyle(.plain)
             .foregroundStyle(.mint)
 
-            Text(model.statusMessage)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if model.draft == nil {
+                Text(model.statusMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .tint(.mint)
     }

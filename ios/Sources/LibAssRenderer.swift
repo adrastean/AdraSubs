@@ -37,7 +37,6 @@ final class LibAssRenderer {
         }
         if let track { ass_free_track(track) }
         track = newTrack
-        cachedImage = nil
         return true
     }
 

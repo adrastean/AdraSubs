@@ -1,0 +1,108 @@
+import Foundation
+
+struct SubtitleLine: Identifiable, Equatable {
+    let id: Int
+    var start: Int64
+    var end: Int64
+    var text: String
+    var style: String
+    var layer: Int
+    fileprivate var fields: [String]
+
+    static func timestamp(_ ms: Int64) -> String {
+        String(format: "%lld:%02lld:%02lld.%02lld", ms / 3600000,
+               ms / 60000 % 60, ms / 1000 % 60, ms / 10 % 100)
+    }
+
+    static func milliseconds(_ value: String) -> Int64? {
+        let parts = value.trimmingCharacters(in: .whitespaces).components(separatedBy: ":")
+        guard parts.count == 3, let hours = Int64(parts[0]), hours >= 0, hours <= 999,
+              let minutes = Int64(parts[1]), minutes >= 0, minutes < 60 else { return nil }
+        let seconds = parts[2].components(separatedBy: ".")
+        guard seconds.count == 2, let whole = Int64(seconds[0]), whole >= 0, whole < 60,
+              seconds[1].count == 2, let fraction = Int64(seconds[1]), fraction >= 0 else { return nil }
+        return ((hours * 60 + minutes) * 60 + whole) * 1000 + fraction * 10
+    }
+
+    var isValid: Bool {
+        start >= 0 && end > start && !style.contains(",") && !style.isEmpty && layer >= 0
+    }
+}
+
+struct SubtitleDocument {
+    private var source: [String]
+    private let newline: String
+    private var columns = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"]
+    private var insertion: Int?
+    private(set) var lines: [SubtitleLine] = []
+    private(set) var styles: [String] = []
+
+    init(_ script: String) {
+        newline = script.contains("\r\n") ? "\r\n" : "\n"
+        source = script.components(separatedBy: newline)
+        var section = ""
+        for (index, raw) in source.enumerated() {
+            let row = raw.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "\u{FEFF}")))
+            if row.hasPrefix("[") {
+                section = row.lowercased()
+                if section == "[events]" { insertion = index + 1 }
+                continue
+            }
+            guard let colon = row.firstIndex(of: ":") else { continue }
+            let key = row.prefix(upTo: colon).lowercased()
+            let payload = String(raw.drop(while: { $0 != ":" }).dropFirst().drop(while: { $0 == " " }))
+            if section == "[v4+ styles]", key == "style" {
+                let name = payload.prefix(while: { $0 != "," }).trimmingCharacters(in: .whitespaces)
+                if !styles.contains(name) { styles.append(name) }
+            }
+            guard section == "[events]" else { continue }
+            if key == "format" {
+                let names = payload.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+                guard names.last == "text", names.count == columns.count, Set(names) == Set(columns),
+                      lines.isEmpty else {
+                    insertion = nil
+                    lines = []
+                    return
+                }
+                columns = names
+                insertion = index + 1
+            } else if key == "dialogue" {
+                insertion = index + 1
+                let fields = payload.split(separator: ",", maxSplits: columns.count - 1,
+                                           omittingEmptySubsequences: false).map(String.init)
+                guard fields.count == columns.count else { continue }
+                let values = Dictionary(uniqueKeysWithValues: zip(columns, fields))
+                guard let start = SubtitleLine.milliseconds(values["start"] ?? ""),
+                      let end = SubtitleLine.milliseconds(values["end"] ?? "") else { continue }
+                lines.append(SubtitleLine(id: index, start: start, end: end, text: fields.last ?? "",
+                                          style: values["style"] ?? "Default",
+                                          layer: Int(values["layer"] ?? "") ?? 0, fields: fields))
+            }
+        }
+    }
+
+    var script: String { source.joined(separator: newline) }
+
+    func newLine(at time: Int64) -> SubtitleLine? {
+        guard let insertion else { return nil }
+        let fields = columns.map { ["marginl", "marginr", "marginv"].contains($0) ? "0" : "" }
+        return SubtitleLine(id: insertion, start: time, end: time + 2000, text: "",
+                            style: styles.first ?? "Default", layer: 0, fields: fields)
+    }
+
+    func replacing(_ line: SubtitleLine, with replacements: [SubtitleLine],
+                   alsoRemoving next: SubtitleLine? = nil) -> SubtitleDocument {
+        var rows = source
+        if let next { rows.remove(at: next.id) }
+        if line.id != insertion { rows.remove(at: line.id) }
+        let rendered = replacements.map { item -> String in
+            let updates = ["start": SubtitleLine.timestamp(item.start), "end": SubtitleLine.timestamp(item.end),
+                           "text": item.text.replacingOccurrences(of: "\n", with: "\\N"),
+                           "style": item.style, "layer": String(item.layer)]
+            let fields = zip(columns, item.fields).map { updates[$0.0] ?? $0.1 }
+            return "Dialogue: " + fields.joined(separator: ",")
+        }
+        rows.insert(contentsOf: rendered, at: line.id)
+        return SubtitleDocument(rows.joined(separator: newline))
+    }
+}
