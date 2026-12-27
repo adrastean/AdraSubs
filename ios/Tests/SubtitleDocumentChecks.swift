@@ -40,5 +40,17 @@ struct SubtitleDocumentChecks {
         fields["name"] = "Kopya"
         let copy = SubtitleDocument(reopened.styleScript("Default", fields: fields, copy: true)!)
         precondition(copy.styles == ["Default", "Kopya"] && copy.lines.count == 2)
+        let visual = ASSOverrides.setting(#"\pos(40,60)"#, replacing: ["pos", "move"],
+                                          in: #"{\move(1,2,3,4)\t(0,200,\frz90)\i1}Merhaba"#)
+        precondition(visual == #"{\pos(40,60)\t(0,200,\frz90)\i1}Merhaba"#)
+        precondition(ASSOverrides.value("pos", in: visual) == "40,60")
+        edited.text = #"{\i1}{\k20}Mer{\kf67}haba"#
+        var karaoke = KaraokeTrack(edited)
+        precondition(karaoke.text == edited.text && karaoke.boundaries == [0, 20, 87])
+        karaoke.moveBoundary(1, to: 30)
+        precondition(karaoke.boundaries == [0, 30, 87])
+        karaoke.join(0)
+        karaoke.split(0, at: karaoke.splitPoints(0)[1])
+        precondition(karaoke.parts.map(\.text) == ["Me", "rhaba"] && karaoke.boundaries.last == 87)
     }
 }

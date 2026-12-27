@@ -17,7 +17,7 @@ jobs:
 
       - name: ASS dosyasını düzenle, kaydet ve yeniden oku
         run: |
-          swiftc ios/Sources/SubtitleDocument.swift ios/Tests/SubtitleDocumentChecks.swift -o "$RUNNER_TEMP/ass-checks"
+          swiftc ios/Sources/SubtitleDocument.swift ios/Sources/ASSOverrides.swift ios/Sources/KaraokeTrack.swift ios/Tests/SubtitleDocumentChecks.swift -o "$RUNNER_TEMP/ass-checks"
           "$RUNNER_TEMP/ass-checks"
 
       - uses: dtolnay/rust-toolchain@stable

@@ -33,52 +33,100 @@ struct ContentView: View {
     @State private var confirmDiscard = false
     @State private var creatingNew = false
     @State private var showStyles = false
+    @State private var visual = false
+    @State private var tool: VisualTool = .position
+    @State private var beforeVisual = ""
 
     var body: some View {
         GeometryReader { geometry in
             let landscape = geometry.size.width > 550
             VStack(spacing: 8) {
-                HStack {
-                    Text("SubForge")
-                        .font(.title2.bold())
-                    Spacer()
-                    Button { showStyles = true } label: {
-                        Image(systemName: "paintbrush").frame(width: 44, height: 44)
-                    }
-                    .disabled(model.draft != nil)
-                    .accessibilityLabel("Stil yöneticisi")
-                    Menu {
-                        Button("Yeni .ass") { replaceDocument(new: true) }
-                        Button("Kaydet") {
-                            if model.subtitleURL == nil { export() } else { model.save() }
+                if visual, let draft = Binding($model.draft) {
+                    HStack {
+                        Button("İptal") { draft.wrappedValue.text = beforeVisual; visual = false }
+                        Spacer()
+                        Menu {
+                            Picker("Araç", selection: $tool) {
+                                ForEach(VisualTool.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                            if tool.keys.contains("clip") {
+                                Button("Maskeyi ters çevir") {
+                                    let text = draft.wrappedValue.text
+                                    let inverse = ASSOverrides.value("iclip", in: text)
+                                    if let value = inverse ?? ASSOverrides.value("clip", in: text) {
+                                        let name = inverse == nil ? "iclip" : "clip"
+                                        draft.wrappedValue.text = ASSOverrides.setting("\\\(name)(\(value))", replacing: tool.keys, in: text)
+                                    }
+                                }
+                            }
+                            Button("Etiketi kaldır") {
+                                draft.wrappedValue.text = ASSOverrides.setting("", replacing: tool.keys, in: draft.wrappedValue.text)
+                            }
+                        } label: {
+                            Label(tool.rawValue, systemImage: "chevron.down")
                         }
-                        Button("Farklı Kaydet") { export() }
-                    } label: {
-                        Label("Dosya", systemImage: model.hasChanges ? "doc.badge.ellipsis" : "doc")
-                            .font(.subheadline)
-                            .frame(minHeight: 44)
+                        Spacer()
+                        Button("Bitti") { visual = false }.bold()
                     }
-                    .disabled(model.draft != nil)
-                    Text("Rust \(engineVersion())")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.mint)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(.mint.opacity(0.12), in: Capsule())
-                        .accessibilityHint(Text(engineGreeting()))
-                }
-
-                let layout = landscape
-                    ? AnyLayout(HStackLayout(spacing: 20))
-                    : AnyLayout(VStackLayout(spacing: 20))
-                layout {
                     preview
-                        .frame(height: landscape ? nil : min(220, geometry.size.height * 0.25))
-                    VStack(spacing: 8) {
-                        controls
-                        SubtitleEditor(model: model)
+                    Slider(value: Binding(
+                        get: { Double(model.currentTimeMs) },
+                        set: { model.seek(to: Int64($0.rounded())) }
+                    ), in: Double(draft.wrappedValue.start)...Double(max(draft.wrappedValue.start + 1, draft.wrappedValue.end)))
+                    Text(timecode(model.currentTimeMs)).monospacedDigit()
+                } else {
+                    HStack {
+                        Text("SubForge")
+                            .font(.title2.bold())
+                        Spacer()
+                        if let line = model.draft {
+                            Button {
+                                beforeVisual = line.text
+                                visual = true
+                            } label: {
+                                Label("Görsel", systemImage: "move.3d").frame(minHeight: 44)
+                            }
+                            .disabled(!line.isValid)
+                        } else {
+                            Button { showStyles = true } label: {
+                                Image(systemName: "paintbrush").frame(width: 44, height: 44)
+                            }
+                            .disabled(model.draft != nil)
+                            .accessibilityLabel("Stil yöneticisi")
+                            Menu {
+                                Button("Yeni .ass") { replaceDocument(new: true) }
+                                Button("Kaydet") {
+                                    if model.subtitleURL == nil { export() } else { model.save() }
+                                }
+                                Button("Farklı Kaydet") { export() }
+                            } label: {
+                                Label("Dosya", systemImage: model.hasChanges ? "doc.badge.ellipsis" : "doc")
+                                    .font(.subheadline)
+                                    .frame(minHeight: 44)
+                            }
+                            .disabled(model.draft != nil)
+                        }
+                        Text("Rust \(engineVersion())")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.mint)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(.mint.opacity(0.12), in: Capsule())
+                            .accessibilityHint(Text(engineGreeting()))
                     }
-                    .frame(width: landscape ? 335 : nil)
+
+                    let layout = landscape
+                        ? AnyLayout(HStackLayout(spacing: 20))
+                        : AnyLayout(VStackLayout(spacing: 20))
+                    layout {
+                        preview
+                            .frame(height: landscape ? nil : min(220, geometry.size.height * 0.25))
+                        VStack(spacing: 8) {
+                            controls
+                            SubtitleEditor(model: model)
+                        }
+                        .frame(width: landscape ? 335 : nil)
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -142,6 +190,9 @@ struct ContentView: View {
                     Image(decorative: image, scale: 1.0)
                         .resizable()
                         .allowsHitTesting(false)
+                }
+                if visual, let line = Binding($model.draft) {
+                    VisualEditor(model: model, line: line, tool: $tool, size: size)
                 }
             }
             .frame(width: size.width, height: size.height)

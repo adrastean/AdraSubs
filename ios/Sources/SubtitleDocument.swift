@@ -90,6 +90,11 @@ struct SubtitleDocument {
 
     var script: String { source.joined(separator: newline) }
 
+    func field(_ name: String, in line: SubtitleLine) -> String? {
+        guard let index = columns.firstIndex(of: name), index < line.fields.count else { return nil }
+        return line.fields[index]
+    }
+
     func styleFields(_ name: String) -> [String: String]? {
         guard let index = styleRows[name], Set(styleColumns).count == styleColumns.count else { return nil }
         let parts = source[index].drop(while: { $0 != ":" }).dropFirst().components(separatedBy: ",")

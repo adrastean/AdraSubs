@@ -68,13 +68,19 @@ final class PlayerViewModel: ObservableObject {
     var canRedo: Bool { !redoStack.isEmpty && draft == nil }
 
     private func schedulePreview() {
-        previewTask?.cancel()
-        guard let draft, draft.isValid else { return }
+        guard draft?.isValid == true else {
+            previewTask?.cancel()
+            previewTask = nil
+            return
+        }
+        guard previewTask == nil else { return }
         previewTask = Task { [weak self] in
             do {
-                try await Task.sleep(nanoseconds: 100_000_000)
+                try await Task.sleep(nanoseconds: 40_000_000)
             } catch { return }
             guard let self, !Task.isCancelled else { return }
+            self.previewTask = nil
+            guard let draft = self.draft else { return }
             let preview = self.document.scriptReplacing(draft, with: [draft])
             if self.renderer?.loadScript(preview) == true {
                 self.subtitleImage = self.renderer?.renderFrame(atMs: self.currentTimeMs).image
@@ -177,6 +183,15 @@ final class PlayerViewModel: ObservableObject {
     private var scopedVideoURL: URL?
     @Published private(set) var looping = false
     private var timeObserver: Any?
+    private var playbackEnd: Int64?
+
+    func playSelection(from start: Int64, to end: Int64) {
+        pause()
+        guard start < end, start < durationMs else { return }
+        seek(to: start)
+        playbackEnd = min(end, durationMs)
+        togglePlayback()
+    }
 
     func stepFrame(_ direction: Int) {
         pause()
@@ -246,7 +261,8 @@ final class PlayerViewModel: ObservableObject {
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    private func pause() {
+    func pause() {
+        playbackEnd = nil
         looping = false
         player.pause()
         timer?.invalidate()
@@ -287,7 +303,12 @@ final class PlayerViewModel: ObservableObject {
             if currentTimeMs == durationMs && !looping { pause() }
         } else {
             let elapsed = Int64((CACurrentMediaTime() - startTime) * 1000)
-            currentTimeMs = looping ? max(0, elapsed) : max(0, elapsed) % durationMs
+            currentTimeMs = looping || playbackEnd != nil ? max(0, elapsed) : max(0, elapsed) % durationMs
+        }
+        if let playbackEnd, currentTimeMs >= playbackEnd {
+            pause()
+            seek(to: playbackEnd)
+            return
         }
         if looping {
             guard let draft, draft.isValid, draft.start < durationMs else { pause(); return }

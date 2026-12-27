@@ -89,11 +89,14 @@ struct AudioTimeline: View {
     @State private var spectrum = false
     @State private var error = false
     @State private var movingStart: Bool?
+    @State private var movingBoundary: Int?
+    var karaoke: Binding<KaraokeTrack>?
 
-    init(model: PlayerViewModel, line: Binding<SubtitleLine>, url: URL) {
+    init(model: PlayerViewModel, line: Binding<SubtitleLine>, url: URL, karaoke: Binding<KaraokeTrack>? = nil) {
         self.model = model
         self._line = line
         self.url = url
+        self.karaoke = karaoke
         self._start = State(initialValue: max(0, line.wrappedValue.start - 1000))
     }
 
@@ -138,6 +141,12 @@ struct AudioTimeline: View {
                     for x in [x1, x2] {
                         context.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: height)), with: .color(.mint))
                     }
+                    if let karaoke {
+                        for time in karaoke.wrappedValue.boundaries.dropFirst().dropLast() {
+                            let x = position(line.start + time * 10, width)
+                            context.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: height)), with: .color(.orange))
+                        }
+                    }
                     let cursor = position(model.currentTimeMs, width)
                     context.fill(Path(CGRect(x: cursor, y: 0, width: 1, height: height)), with: .color(.white))
                 }
@@ -150,6 +159,23 @@ struct AudioTimeline: View {
                     guard width > 0 else { return }
                     let time = start + Int64((drag.location.x / width * CGFloat(length) / 10).rounded()) * 10
                     let target = min(model.durationMs / 10 * 10, max(0, time))
+                    if let karaoke {
+                        let times = karaoke.wrappedValue.boundaries
+                        if movingBoundary == nil {
+                            let nearest = times.indices.dropFirst().dropLast().min {
+                                abs(position(line.start + times[$0] * 10, width) - drag.startLocation.x)
+                                    < abs(position(line.start + times[$1] * 10, width) - drag.startLocation.x)
+                            }
+                            if let nearest, abs(position(line.start + times[nearest] * 10, width) - drag.startLocation.x) < 18 {
+                                movingBoundary = nearest
+                            }
+                        }
+                        if let movingBoundary {
+                            karaoke.wrappedValue.moveBoundary(movingBoundary, to: (target - line.start) / 10)
+                        }
+                        model.seek(to: target)
+                        return
+                    }
                     if movingStart == nil {
                         let x = drag.startLocation.x
                         let left = abs(x - position(line.start, width))
@@ -159,7 +185,10 @@ struct AudioTimeline: View {
                     if movingStart == true, target < line.end { line.start = target }
                     if movingStart == false, target > line.start { line.end = target }
                     model.seek(to: target)
-                }.onEnded { _ in movingStart = nil })
+                }.onEnded { _ in
+                    movingStart = nil
+                    movingBoundary = nil
+                })
             }
             .frame(height: 85)
         }

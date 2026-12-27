@@ -179,7 +179,7 @@ struct SubtitleEditor: View {
             }
         }
         .font(.subheadline)
-        .sheet(isPresented: $showKaraoke) { KaraokeEditor(line: line) }
+        .sheet(isPresented: $showKaraoke) { KaraokeEditor(model: model, line: line) }
         .confirmationDialog("Satır silinsin mi?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Sil", role: .destructive) { model.apply([]) }
         }
