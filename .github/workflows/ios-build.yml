@@ -28,9 +28,9 @@ jobs:
             exit 1
           }
 
-      - name: Satır iptali, silme ve geri alma
+      - name: Satır işlemleri, video altyazıları ve Vision OCR
         run: |
-          swiftc ios/Sources/{PlayerViewModel,SubtitleDocument,ASSOverrides,SubRip,EmbeddedSubtitles}.swift ios/Tests/EditorChecks.swift -o "$RUNNER_TEMP/editor-checks" 2>"$RUNNER_TEMP/errors" || {
+          swiftc ios/Sources/{PlayerViewModel,SubtitleDocument,ASSOverrides,SubRip,EmbeddedSubtitles,SubtitleOCR}.swift ios/Tests/EditorChecks.swift -o "$RUNNER_TEMP/editor-checks" 2>"$RUNNER_TEMP/errors" || {
             cat "$RUNNER_TEMP/errors"
             grep 'error:' "$RUNNER_TEMP/errors" | sed 's/^/::error::/'
             exit 1

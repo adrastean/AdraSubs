@@ -36,6 +36,10 @@ struct EditorChecks {
         precondition(EmbeddedSubtitles.decode([0, 5, 1], codec: 0x74783367) == nil)
         let vtt = [UInt8](arrayLiteral: 0,0,0,18) + Array("vttc".utf8) + [0,0,0,10] + Array("paylOK".utf8)
         precondition(EmbeddedSubtitles.decode(vtt, codec: 0x77767474) == "OK")
+        let burned = URL(fileURLWithPath: "ios/Tests/burned.mp4")
+        let scanned = try await SubtitleOCR.scan(burned, area: .bottom, step: 250, language: "en") { _ in }
+        precondition(scanned.map(\.text) == ["HELLO WORLD", "SECOND LINE"], "\(scanned)")
+        precondition(scanned.map(\.start) == [250, 1500] && scanned.map(\.end) == [1250, 2750], "\(scanned)")
         model.edit(line)
         stale.wrappedValue = "Late"
         precondition(model.draft == line)
