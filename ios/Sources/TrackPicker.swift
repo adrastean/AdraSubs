@@ -17,6 +17,7 @@ struct TrackPicker: View {
     @State private var step: Int64 = 250
     @State private var progress = 0.0
     @State private var scanning = false
+    @State private var pgs: EmbeddedSubtitles.Track?
     @State private var cues: [SubtitleOCR.Cue] = []
 
     private func open(_ script: String) {
@@ -38,7 +39,7 @@ struct TrackPicker: View {
                 Button(ui("\(cues.count) satırı düzenleyicide aç", "Open \(cues.count) lines in editor")) {
                     open(model.subtitleTemplate + cues.map(\.row).joined(separator: "\n") + "\n")
                 }
-                Button(ui("Yeniden tara")) { cues.removeAll() }
+                Button(ui("Yeniden tara")) { cues.removeAll(); pgs = nil }
                 ForEach(cues.prefix(5), id: \.start) { cue in
                     VStack(alignment: .leading) {
                         Text("\(SubtitleLine.timestamp(cue.start)) → \(SubtitleLine.timestamp(cue.end))")
@@ -72,9 +73,21 @@ struct TrackPicker: View {
                 if loading { ProgressView(ui("Altyazı okunuyor")) }
                 if !message.isEmpty { Text(message) }
                 ForEach(choices) { choice in
-                    Button { selected = choice; request = UUID() } label: {
-                        Label(choice.title, systemImage: "captions.bubble").frame(minHeight: 44)
-                    }.disabled(loading || scanning || choice.bitmap)
+                    Button {
+                        if choice.pgs {
+                            pgs = choice
+                            message = ""
+                            progress = 0
+                            cues.removeAll()
+                            scanning = true
+                        } else {
+                            selected = choice
+                            request = UUID()
+                        }
+                    } label: {
+                        Label(choice.title + (choice.pgs ? " · OCR" : ""), systemImage: "captions.bubble")
+                            .frame(minHeight: 44)
+                    }.disabled(loading || scanning || (choice.bitmap && !choice.pgs))
                 }
                 scanControls
             }
@@ -84,15 +97,24 @@ struct TrackPicker: View {
             .task(id: scanning) {
                 guard scanning else { return }
                 do {
-                    let result = try await SubtitleOCR.scan(url, area: area, step: step, language: language) { progress = $0 }
+                    let result: [SubtitleOCR.Cue]
+                    if let pgs, let source = model.mkvSource {
+                        result = try await SubtitleOCR.scanPGS(source, stream: pgs.id, language: language) { progress = $0 }
+                    } else {
+                        result = try await SubtitleOCR.scan(url, area: area, step: step, language: language) { progress = $0 }
+                    }
                     try Task.checkCancellation()
                     cues = result
-                    if result.isEmpty { message = ui("Yazı bulunamadı. Başka bir bölge deneyin.") }
+                    if result.isEmpty { message = ui("Yazı bulunamadı.", "No text found.") }
+                    if result.contains(where: { $0.text.contains("[?]") }) {
+                        message = ui("Okunamayan satırlar [?] ile işaretlendi.", "Unreadable lines are marked [?].")
+                    }
                 } catch {
                     if Task.isCancelled { return }
-                    message = ui("Video taranamadı.")
+                    message = pgs == nil ? ui("Video taranamadı.") : ui("Altyazı parçası okunamadı.")
                 }
                 scanning = false
+                pgs = nil
             }
             .task(id: request) {
                 loading = true
@@ -111,7 +133,7 @@ struct TrackPicker: View {
                         if let source = model.mkvSource {
                             do {
                                 choices = try await MKVConverter.tracks(source)
-                                message = choices.contains(where: \.bitmap)
+                                message = choices.contains(where: { $0.bitmap && !$0.pgs })
                                     ? ui("Görüntü tabanlı parçalar metin olarak çıkarılamıyor.", "Bitmap tracks cannot be extracted as text.")
                                     : ""
                                 if !choices.isEmpty { return }

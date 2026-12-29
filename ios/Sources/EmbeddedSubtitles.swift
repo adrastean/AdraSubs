@@ -5,6 +5,7 @@ enum EmbeddedSubtitles {
         let id: CMPersistentTrackID
         let title: String
         var codec: String? = nil
+        var pgs: Bool { codec == "hdmv_pgs_subtitle" }
         var bitmap: Bool {
             ["hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub"].contains(codec ?? "")
         }

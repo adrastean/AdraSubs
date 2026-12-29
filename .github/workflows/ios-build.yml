@@ -86,6 +86,25 @@ jobs:
       - name: FFmpegKit iOS
         run: bash scripts/build-ffmpeg-ios.sh
 
+      - name: MKV PGS altyazılarını OCR ile oku ve zamanlamaları doğrula
+        run: |
+          frameworks="$RUNNER_TEMP/pgs-frameworks"
+          mkdir -p "$frameworks"
+          for framework in ios/Frameworks/*.xcframework/macos-*/*.framework; do
+            ln -s "$PWD/$framework" "$frameworks/"
+          done
+          {
+            clang -fblocks -F "$frameworks" -c ios/Sources/PGS.c -o "$RUNNER_TEMP/pgs.o" &&
+            swiftc -F "$frameworks" -import-objc-header ios/Sources/PGS.h \
+              ios/Sources/{PGSOCR,SubtitleOCR,SubtitleDocument}.swift ios/Tests/PGSChecks.swift \
+              "$RUNNER_TEMP/pgs.o" -framework libavformat -framework libavcodec -framework libavutil \
+              -o "$RUNNER_TEMP/pgs-checks" &&
+            DYLD_FRAMEWORK_PATH="$frameworks" "$RUNNER_TEMP/pgs-checks"
+          } 2>"$RUNNER_TEMP/pgs-errors" || {
+            head -n 12 "$RUNNER_TEMP/pgs-errors" | sed 's/^/::error::/'
+            exit 1
+          }
+
       - name: Xcode projesini üret
         run: cd ios && xcodegen generate
 

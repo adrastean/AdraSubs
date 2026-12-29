@@ -26,6 +26,34 @@ enum SubtitleOCR {
         }
     }
 
+    static func recognizer(area: Area, language: String) throws -> VNRecognizeTextRequest {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.regionOfInterest = area.rect
+        request.usesLanguageCorrection = true
+        #if os(macOS)
+        request.usesCPUOnly = true
+        #endif
+        let supported = try request.supportedRecognitionLanguages()
+        if let match = supported.first(where: { $0.hasPrefix(language + "-") || $0 == language }) {
+            request.recognitionLanguages = [match]
+        } else {
+            request.automaticallyDetectsLanguage = true
+        }
+        return request
+    }
+
+    static func recognize(_ image: CGImage, using request: VNRecognizeTextRequest) throws -> String {
+        try autoreleasepool {
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            let observations = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+            return observations.compactMap { result -> String? in
+                guard let candidate = result.topCandidates(1).first, candidate.confidence >= 0.35 else { return nil }
+                return candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            }.filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+    }
+
     static func scan(_ url: URL, area: Area, step: Int64, language: String,
                      progress: @MainActor (Double) -> Void) async throws -> [Cue] {
         let asset = AVURLAsset(url: url)
@@ -40,19 +68,7 @@ enum SubtitleOCR {
         frames.requestedTimeToleranceBefore = .zero
         frames.requestedTimeToleranceAfter = frames.requestedTimeToleranceBefore
         defer { frames.cancelAllCGImageGeneration() }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.regionOfInterest = area.rect
-        request.usesLanguageCorrection = true
-        #if os(macOS)
-        request.usesCPUOnly = true
-        #endif
-        let supported = try request.supportedRecognitionLanguages()
-        if let match = supported.first(where: { $0.hasPrefix(language + "-") || $0 == language }) {
-            request.recognitionLanguages = [match]
-        } else {
-            request.automaticallyDetectsLanguage = true
-        }
+        let request = try recognizer(area: area, language: language)
         var cues: [Cue] = []
         var decoded = 0
         for t in stride(from: Int64(0), to: duration, by: Int(step)) {
@@ -60,14 +76,7 @@ enum SubtitleOCR {
             let time = CMTime(value: t, timescale: 1000)
             guard let frame = try? await frames.image(at: time) else { continue }
             decoded += 1
-            let text = try autoreleasepool { () -> String in
-                try VNImageRequestHandler(cgImage: frame.image, options: [:]).perform([request])
-                let observations = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
-                return observations.compactMap { result -> String? in
-                    guard let candidate = result.topCandidates(1).first, candidate.confidence >= 0.35 else { return nil }
-                    return candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
-                }.filter { !$0.isEmpty }.joined(separator: "\n")
-            }
+            let text = try recognize(frame.image, using: request)
             if !text.isEmpty {
                 let end = min(duration, t + step)
                 if let last = cues.last, last.end == t, last.text.caseInsensitiveCompare(text) == .orderedSame {

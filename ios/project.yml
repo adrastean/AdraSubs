@@ -63,6 +63,7 @@ targets:
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/PGS.h
         SWIFT_INCLUDE_PATHS: "$(inherited) $(BUILT_PRODUCTS_DIR)/include $(BUILT_PRODUCTS_DIR)/include/LibAss"
         OTHER_LDFLAGS: "$(inherited) -lc++ -lz -liconv -lbz2 -llzma"
         ENABLE_BITCODE: NO
