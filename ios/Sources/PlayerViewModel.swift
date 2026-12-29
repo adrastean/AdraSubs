@@ -275,6 +275,8 @@ final class PlayerViewModel: ObservableObject {
     @Published private(set) var mkvImage: CGImage?
     private var mkvFrameTime: Int64 = 0
     private var frameRequest = 0
+    private var queuedSteps: [Int] = []
+    private var stepping = false
     @Published private(set) var openingMKV = false
     private var scopedVideoURL: URL?
     private var temporaryMovie: URL?
@@ -292,20 +294,35 @@ final class PlayerViewModel: ObservableObject {
 
     func stepFrame(_ direction: Int) {
         pause()
-        if let mkv {
-            frameRequest += 1
-            let request = frameRequest
-            mkv.show(mkvFrameTime, step: direction) { [weak self] time, image in
-                guard let self, self.frameRequest == request else { return }
-                self.mkvFrameTime = time
-                self.currentTimeMs = time
-                if let image { self.mkvImage = image }
-                self.render()
-            }
+        if mkv != nil {
+            queuedSteps.append(direction)
+            stepMKV()
             return
         }
         guard let item = player.currentItem else { return }
         item.step(byCount: direction)
+    }
+
+    private func stepMKV() {
+        guard let mkv, !stepping, !queuedSteps.isEmpty else { return }
+        stepping = true
+        frameRequest += 1
+        let request = frameRequest
+        mkv.show(mkvFrameTime, step: queuedSteps.removeFirst()) { [weak self] time, image in
+            guard let self, self.frameRequest == request else { return }
+            self.stepping = false
+            self.mkvFrameTime = time
+            self.currentTimeMs = time
+            if let image, image !== self.mkvImage { self.mkvImage = image }
+            self.render()
+            self.stepMKV()
+        }
+    }
+
+    private func resetSteps() {
+        queuedSteps.removeAll()
+        stepping = false
+        frameRequest += 1
     }
 
     func toggleLoop() {
@@ -372,7 +389,7 @@ final class PlayerViewModel: ObservableObject {
             try? audio.setCategory(.playback, mode: .moviePlayback)
             try? audio.setActive(true)
             #endif
-            if let mkv { mkv.play(at: currentTimeMs) }
+            if let mkv { resetSteps(); mkv.play(at: currentTimeMs) }
             else { player.play() }
         } else {
             startTime = CACurrentMediaTime() - Double(currentTimeMs) / 1000
@@ -406,7 +423,7 @@ final class PlayerViewModel: ObservableObject {
     func seek(to milliseconds: Int64) {
         currentTimeMs = min(max(0, milliseconds), durationMs)
         if let mkv {
-            frameRequest += 1
+            resetSteps()
             if isPlaying { mkv.play(at: currentTimeMs) }
             showMKV(at: currentTimeMs)
         } else if hasVideo {
@@ -431,7 +448,7 @@ final class PlayerViewModel: ObservableObject {
         mkv?.show(time) { [weak self] pts, image in
             guard let self, self.frameRequest == request else { return }
             self.mkvFrameTime = pts
-            if let image { self.mkvImage = image }
+            if let image, image !== self.mkvImage { self.mkvImage = image }
             self.render()
         }
     }
@@ -494,7 +511,7 @@ final class PlayerViewModel: ObservableObject {
 
     func closeVideo() {
         cancelVideoLoad()
-        frameRequest += 1
+        resetSteps()
         libraryVideo = nil
         restoredVideo = false
         pause()
@@ -586,7 +603,7 @@ final class PlayerViewModel: ObservableObject {
                 if let old = self.temporaryMovie { try? FileManager.default.removeItem(at: old) }
                 self.temporaryMovie = temporary ? url : nil
                 self.scopedVideoURL = scoped ? url : nil
-                self.frameRequest += 1
+                self.resetSteps()
                 self.mkv = direct
                 self.mkvImage = direct?.first
                 self.mkvFrameTime = 0

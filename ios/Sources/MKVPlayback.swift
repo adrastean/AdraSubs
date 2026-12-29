@@ -56,6 +56,17 @@ final class MKVStream: @unchecked Sendable {
         return samples
     }
 
+    static func scan(_ url: URL, area: SubtitleOCR.Area, step: Int64, language: String,
+                     progress: @MainActor (Double) -> Void) async throws -> [SubtitleOCR.Cue] {
+        let stream = try MKVStream(url)
+        var previous: CGImage?
+        return try await SubtitleOCR.scanFrames(duration: stream.duration, area: area, step: step,
+                                                language: language, progress: progress) { time in
+            if let image = try stream.frame(at: time).image { previous = image }
+            return previous
+        }
+    }
+
     static func keyframes(_ url: URL) async throws -> (times: [Int64], keys: [Int]) {
         let stream = try MKVStream(url)
         var frames: [(time: Int64, key: Bool)] = []
@@ -79,6 +90,7 @@ final class MKVPlayback {
     private let videoQueue = DispatchQueue(label: "AdraSubs.video", qos: .userInitiated)
     private let audioQueue = DispatchQueue(label: "AdraSubs.audio", qos: .userInitiated)
     private var videoBusy = false
+    private var lastImage: CGImage?
     private var pending: (time: Int64, step: Int, completion: (Int64, CGImage?) -> Void)?
     private var generation = 0
     private var queued: Int64 = 0
@@ -101,6 +113,7 @@ final class MKVPlayback {
     private init(video: MKVStream, image: CGImage, audio: MKVStream?) {
         self.video = video
         self.first = image
+        self.lastImage = image
         self.audio = audio
         if audio != nil {
             engine.attach(node)
@@ -122,7 +135,12 @@ final class MKVPlayback {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.videoBusy = false
-                if let frame { target.completion(frame.time, frame.image) }
+                if let frame {
+                    if let image = frame.image { self.lastImage = image }
+                    target.completion(frame.time, self.lastImage)
+                } else {
+                    target.completion(target.time, nil)
+                }
                 self.decodeNext()
             }
         }
@@ -130,8 +148,10 @@ final class MKVPlayback {
 
     func stop() {
         generation += 1
-        node.stop()
-        engine.stop()
+        if audio != nil {
+            node.stop()
+            engine.stop()
+        }
         filling = false
         hostStart = nil
     }

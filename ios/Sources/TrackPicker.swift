@@ -129,6 +129,8 @@ struct TrackPicker: View {
                     let result: [SubtitleOCR.Cue]
                     if let pgs, let source = model.mkvSource {
                         result = try await SubtitleOCR.scanPGS(source, stream: pgs.id, language: pgsLanguage) { progress = $0 }
+                    } else if let source = model.mkvSource {
+                        result = try await MKVStream.scan(source, area: area, step: step, language: language) { progress = $0 }
                     } else {
                         result = try await SubtitleOCR.scan(url, area: area, step: step, language: language) { progress = $0 }
                     }

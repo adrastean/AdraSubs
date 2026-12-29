@@ -77,15 +77,24 @@ enum SubtitleOCR {
         frames.requestedTimeToleranceBefore = .zero
         frames.requestedTimeToleranceAfter = frames.requestedTimeToleranceBefore
         defer { frames.cancelAllCGImageGeneration() }
+        return try await scanFrames(duration: duration, area: area, step: step, language: language,
+                                    progress: progress) { time in
+            try await frames.image(at: CMTime(value: time, timescale: 1000)).image
+        }
+    }
+
+    static func scanFrames(duration: Int64, area: Area, step: Int64, language: String,
+                           progress: @MainActor (Double) -> Void,
+                           imageAt: (Int64) async throws -> CGImage?) async throws -> [Cue] {
+        guard duration > 0, duration < 3_600_000_000, step > 0 else { throw CocoaError(.fileReadCorruptFile) }
         let request = try recognizer(area: area, language: language)
         var cues: [Cue] = []
         var decoded = 0
         for t in stride(from: Int64(0), to: duration, by: Int(step)) {
             try Task.checkCancellation()
-            let time = CMTime(value: t, timescale: 1000)
-            guard let frame = try? await frames.image(at: time) else { continue }
+            guard let frame = try? await imageAt(t) else { continue }
             decoded += 1
-            let text = try recognize(frame.image, using: request)
+            let text = try recognize(frame, using: request)
             if !text.isEmpty {
                 let end = min(duration, t + step)
                 if let last = cues.last, last.end == t, last.text.caseInsensitiveCompare(text) == .orderedSame {

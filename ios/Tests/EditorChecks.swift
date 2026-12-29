@@ -73,6 +73,14 @@ struct EditorChecks {
         let colored = ASSColor("#FF0000")!.applying(to: #"{\clip(0,0,1,1)\c&H000000&\i1}Hi"#)
         precondition(colored == #"{\c&H0000FF&\1a&H00&\clip(0,0,1,1)\i1}Hi"#)
         let model = PlayerViewModel()
+        model.loadVideo(url: mkv)
+        for _ in 0..<200 where !model.hasVideo { try await Task.sleep(nanoseconds: 10_000_000) }
+        precondition(model.videoURL == mkv && model.mkvImage != nil && model.player.currentItem == nil)
+        model.stepFrame(1)
+        model.stepFrame(1)
+        for _ in 0..<200 where model.currentTimeMs != 80 { try await Task.sleep(nanoseconds: 10_000_000) }
+        precondition(model.currentTimeMs == 80)
+        model.closeVideo()
         let line = model.document.lines[0]
         model.edit(line)
         let stale = model.draftBinding!.text
@@ -95,6 +103,9 @@ struct EditorChecks {
         let scanned = try await SubtitleOCR.scan(burned, area: .bottom, step: 250, language: "en") { _ in }
         precondition(scanned.map(\.text) == ["HELLO WORLD", "SECOND LINE"], "\(scanned)")
         precondition(scanned.map(\.start) == [250, 1500] && scanned.map(\.end) == [1250, 2750], "\(scanned)")
+        let mkvOCR = try await MKVStream.scan(burned.deletingPathExtension().appendingPathExtension("mkv"),
+                                              area: .bottom, step: 250, language: "en") { _ in }
+        precondition(mkvOCR.map(\.row) == scanned.map(\.row), "\(mkvOCR)")
         model.edit(line)
         stale.wrappedValue = "Late"
         precondition(model.draft == line)
