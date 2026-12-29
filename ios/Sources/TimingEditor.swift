@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct TimingEditor: View {
     @ObservedObject var model: PlayerViewModel
@@ -10,6 +11,12 @@ struct TimingEditor: View {
     @State private var useSelection: Bool
     @State private var readFrames = false
     @State private var frameError = false
+    @State private var frameTimes: [Int64] = []
+    @State private var indices: [Int] = []
+    @State private var importing = false
+    @State private var exporting = false
+    @State private var frameFile: ASSFile?
+    @State private var fileError = ""
 
     init(model: PlayerViewModel, selection: Set<Int>) {
         self.model = model
@@ -53,6 +60,13 @@ struct TimingEditor: View {
                             else if processor.keyframes.isEmpty { ProgressView() }
                             else {
                                 Text(ui("\(processor.keyframes.count) anahtar kare", "\(processor.keyframes.count) keyframes"))
+                                Button(ui("Anahtar kareleri yükle", "Load keyframes")) { importing = true }
+                                Button(ui("Anahtar kareleri kaydet", "Save keyframes")) {
+                                    let rows = indices.map { String($0) }.joined(separator: "\n")
+                                    frameFile = ASSFile(script: "# keyframe format v1\nfps 0\n" + rows + "\n")
+                                    exporting = true
+                                }
+                                if !fileError.isEmpty { Text(fileError).foregroundStyle(.red) }
                                 milliseconds(ui("Başlangıç · önce"), $processor.startBefore)
                                 milliseconds(ui("Başlangıç · sonra"), $processor.startAfter)
                                 milliseconds(ui("Bitiş · önce"), $processor.endBefore)
@@ -62,13 +76,18 @@ struct TimingEditor: View {
                     }
                     .task(id: readFrames) {
                         processor.keyframes = []
+                        frameTimes = []
+                        indices = []
+                        fileError = ""
                         frameError = false
                         guard readFrames else { return }
                         do {
                             let frames = try await Self.keyframes(url)
                             guard !Task.isCancelled else { return }
-                            processor.keyframes = frames
-                            frameError = frames.isEmpty
+                            frameTimes = frames.times
+                            indices = frames.keys
+                            processor.keyframes = indices.map { frameTimes[$0] }
+                            frameError = indices.isEmpty
                         } catch {
                             if !Task.isCancelled { frameError = true }
                         }
@@ -76,6 +95,21 @@ struct TimingEditor: View {
                 }
             }
             .navigationTitle(ui("Zamanlama düzelt"))
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .data]) { result in
+                guard case .success(let url) = result else { return }
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let text = try String(contentsOf: url, encoding: .utf8)
+                    indices = try TimingProcessor.frameNumbers(text, count: frameTimes.count)
+                    processor.keyframes = indices.map { frameTimes[$0] }
+                    fileError = ""
+                } catch { fileError = ui("Anahtar kare dosyasını kontrol edin.", "Check the keyframe file.") }
+            }
+            .fileExporter(isPresented: $exporting, document: frameFile, contentType: .plainText,
+                          defaultFilename: "keyframes.txt") { result in
+                if case .failure(let error) = result { fileError = error.localizedDescription }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -97,7 +131,7 @@ struct TimingEditor: View {
         Stepper("\(title) · \(value.wrappedValue) ms", value: value, in: 0...5000, step: 10)
     }
 
-    private nonisolated static func keyframes(_ url: URL) async throws -> [Int64] {
+    private nonisolated static func keyframes(_ url: URL) async throws -> (times: [Int64], keys: [Int]) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let asset = AVURLAsset(url: url)
@@ -110,17 +144,18 @@ struct TimingEditor: View {
         guard reader.canAdd(output) else { throw CocoaError(.fileReadCorruptFile) }
         reader.add(output)
         guard reader.startReading() else { throw CocoaError(.fileReadCorruptFile) }
-        var frames: [Int64] = []
+        var frames: [(time: Int64, key: Bool)] = []
         while let sample = output.copyNextSampleBuffer() {
             try Task.checkCancellation()
             let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [NSDictionary]
-            if attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool == true { continue }
+            let key = attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true
             let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
             if time.isFinite && time >= 0 && time < 3_600_000 {
-                frames.append(Int64((time * 1000).rounded()))
+                frames.append((Int64((time * 1000).rounded()), key))
             }
         }
         if let error = reader.error { throw error }
-        return frames.sorted()
+        frames.sort { $0.time < $1.time }
+        return (frames.map { $0.time }, frames.indices.filter { frames[$0].key })
     }
 }

@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 enum FontLibrary {
     private static let directory = URL.applicationSupportDirectory.appendingPathComponent("Fonts")
     static private(set) var categories: [String: Set<String>] = [:]
+    static private(set) var files: [String: Set<URL>] = [:]
 
     static func registerAll() {
         for folder in [Bundle.main.resourceURL?.appendingPathComponent("Fonts"), directory].compactMap({ $0 }) {
@@ -25,6 +26,7 @@ enum FontLibrary {
         let success = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         if success || !UIFont.fontNames(forFamilyName: family).isEmpty {
             categories[group, default: []].insert(family)
+            files[family.lowercased(), default: []].insert(url)
         }
         return success
     }

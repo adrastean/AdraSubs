@@ -3,10 +3,10 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 
-private struct ASSFile: FileDocument {
+struct ASSFile: FileDocument {
     static let type = UTType(filenameExtension: "ass", conformingTo: .data) ?? .data
     static let srt = UTType(filenameExtension: "srt", conformingTo: .data) ?? .data
-    static var readableContentTypes: [UTType] { [type, srt] }
+    static var readableContentTypes: [UTType] { [type, srt, .plainText] }
     let script: String
 
     init(script: String) { self.script = script }
@@ -52,6 +52,8 @@ struct ContentView: View {
     @State private var creatingNew = false
     @State private var showStyles = false
     @State private var showProperties = false
+    @State private var showFilters = false
+    @State private var showFonts = false
     @State private var visual = false
     @State private var tool: VisualTool = .position
     @State private var beforeVisual = ""
@@ -151,6 +153,10 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showStyles) { StyleManager(model: model) }
         .sheet(isPresented: $showProperties) { ProjectProperties(model: model) }
+        .sheet(isPresented: $showFilters) {
+            FilteredExport(document: model.document, time: model.currentTimeMs)
+        }
+        .sheet(isPresented: $showFonts) { ProjectFonts(document: model.document) }
         .confirmationDialog(ui("Kaydedilmemiş değişiklikler var"), isPresented: $confirmDiscard,
                             titleVisibility: .visible) {
             Button(ui("Değişiklikleri bırak"), role: .destructive) { replaceConfirmed() }
@@ -412,6 +418,7 @@ struct ContentView: View {
             Menu {
                 Button(ui("Yeni .ass")) { replaceDocument(new: true) }
                 Button(ui("Proje bilgileri")) { showProperties = true }
+                Button(ui("Proje fontları", "Project fonts")) { showFonts = true }
                 Button(ui("Altyazı aç")) { replaceDocument(new: false) }
                 Button(ui("Video aç")) { videoSource = true }
                 if model.hasVideo { Button(ui("Videodan altyazı çıkar")) { showTracks = true } }
@@ -420,6 +427,7 @@ struct ContentView: View {
                     if model.subtitleURL == nil { export() } else { model.save() }
                 }
                 Button(ui("Farklı kaydet")) { export() }
+                Button(ui("Filtreli dışa aktar", "Export with filters")) { showFilters = true }
                 Button(ui("SRT dışa aktar")) { export(srt: true) }
                     .disabled(model.document.lines.isEmpty)
             } label: {

@@ -82,6 +82,10 @@ struct SubtitleEditor: View {
                             Button(ui("Zamanı kaydır")) { showShift = true }
                             Button(ui("Zamanlama düzelt")) { showTiming = true }
                             if !selected.isEmpty {
+                                Menu(ui("Satırları taşı", "Move lines")) {
+                                    Button(ui("Yukarı", "Up")) { model.commitEdit(model.document.moving(selected, down: false)) }
+                                    Button(ui("Aşağı", "Down")) { model.commitEdit(model.document.moving(selected, down: true)) }
+                                }
                                 if selected.count > 1 { multiLineTools }
                                 Button(ui("Satırları kopyala")) {
                                     UIPasteboard.general.string = model.document.copiedRows(selected)
@@ -291,6 +295,12 @@ struct SubtitleEditor: View {
                     let nextLine = model.document.lines.dropFirst(existing + 1).first
                     Menu {
                         Button(ui("Çoğalt")) { model.apply([item, item]) }
+                        Button(ui("Sonrasına çoğalt", "Duplicate and shift")) {
+                            var copy = item
+                            copy.start = item.end
+                            copy.end = item.end + (item.end - item.start)
+                            model.apply([item, copy])
+                        }.disabled(!item.isValid || item.end * 2 - item.start >= 3_600_000_000)
                         Button(ui("Yoruma dönüştür")) {
                             let updated = SubtitleDocument(model.document.scriptReplacing(item, with: [item]))
                             model.commitEdit(updated.commenting([item.id]))

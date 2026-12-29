@@ -106,6 +106,97 @@ struct SubtitleDocument {
 
     var script: String { source.joined(separator: newline) }
 
+    func moving(_ selection: Set<Int>, down: Bool) -> String {
+        var rows = source
+        var occupied = selection
+        let indices = down ? Array(lines.indices.reversed()) : Array(lines.indices)
+        for i in indices {
+            let next = i + (down ? 1 : -1)
+            guard lines.indices.contains(next), occupied.contains(lines[i].id),
+                  !occupied.contains(lines[next].id) else { continue }
+            rows.swapAt(lines[i].id, lines[next].id)
+            occupied.remove(lines[i].id)
+            occupied.insert(lines[next].id)
+        }
+        return rows.joined(separator: newline)
+    }
+
+    var usedFonts: [String] {
+        var usedStyles = Set(lines.map(\.style))
+        var names = Set<String>()
+        let tags = try! NSRegularExpression(pattern: #"\\(fn|r)([^\\{}]+)"#)
+        for line in lines {
+            for match in tags.matches(in: line.text, range: NSRange(line.text.startIndex..., in: line.text)) {
+                let text = line.text as NSString
+                let name = text.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespaces)
+                if text.substring(with: match.range(at: 1)) == "fn" { names.insert(name) }
+                else { usedStyles.insert(name) }
+            }
+        }
+        for style in usedStyles {
+            if let font = (styleFields(style) ?? styleFields("Default"))?["fontname"] { names.insert(font) }
+        }
+        return names.filter { !$0.isEmpty }.sorted()
+    }
+
+    struct ExportOptions {
+        var visibleAt: Int64?
+        var omitComments = false
+        var cleanProject = false
+        var fixStyles = false
+        var scale = 1.0
+    }
+
+    func exported(_ options: ExportOptions) -> String {
+        var rows = source
+        var omitted = options.omitComments ? Set(comments.keys) : Set<Int>()
+        if options.cleanProject {
+            var skip = false
+            for (index, raw) in source.enumerated() {
+                let name = raw.trimmingCharacters(in: .whitespaces).lowercased()
+                if name.hasPrefix("[") { skip = name == "[aegisub project garbage]" }
+                if skip { omitted.insert(index) }
+            }
+        }
+        let known = Set(styles)
+        for var line in lines {
+            if let time = options.visibleAt, !(line.start <= time && time < line.end) {
+                omitted.insert(line.id)
+                continue
+            }
+            if options.fixStyles && !known.contains(line.style) {
+                line.style = known.contains("Default") ? "Default" : styles.first ?? "Default"
+            }
+            if options.scale != 1 {
+                line.start = Int64((Double(line.start) * options.scale / 10).rounded()) * 10
+                line.end = max(line.start + 10, Int64((Double(line.end) * options.scale / 10).rounded()) * 10)
+                line.text = Self.retimeTags(line.text, scale: options.scale)
+            }
+            if options.fixStyles || options.scale != 1 { rows[line.id] = render(line) }
+        }
+        return rows.indices.compactMap { omitted.contains($0) ? nil : rows[$0] }.joined(separator: newline)
+    }
+
+    private static let timedTags = try! NSRegularExpression(
+        pattern: #"\\(?:[kK][fot]?\s*|move\((?:[^,()]*,){4}|fad\(|fade\((?:[^,()]*,){3}|t\((?=\s*-?\d+\s*,\s*-?\d+\s*,))(-?\d+(?:\s*,\s*-?\d+)*)"#)
+
+    private static func retimeTags(_ text: String, scale: Double) -> String {
+        let result = NSMutableString(string: text)
+        for match in timedTags.matches(in: text, range: NSRange(location: 0, length: result.length)).reversed() {
+            let prefix = (text as NSString).substring(to: match.range.location)
+            guard prefix.lastIndex(of: "{").map({ !prefix[$0...].contains("}") }) == true else { continue }
+            let range = match.range(at: 1)
+            let times = result.substring(with: range).split(separator: ",").map { raw -> String in
+                guard let value = Double(raw.trimmingCharacters(in: .whitespaces)), abs(value) <= 4_000_000_000 else {
+                    return String(raw)
+                }
+                return String(Int64((value * scale).rounded()))
+            }
+            result.replaceCharacters(in: range, with: times.joined(separator: ","))
+        }
+        return result as String
+    }
+
     func commenting(_ ids: Set<Int>, restore: Bool = false) -> String {
         var rows = source
         let allowed = restore ? Set(comments.keys) : Set(lines.map(\.id))

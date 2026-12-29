@@ -1,6 +1,20 @@
 import Foundation
 
 struct TimingProcessor {
+    static func frameNumbers(_ text: String, count: Int) throws -> [Int] {
+        let rows = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard rows.count > 2, rows[0] == "# keyframe format v1", rows[1].hasPrefix("fps ") else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        var result = Set<Int>()
+        for row in rows.dropFirst(2) where !row.isEmpty {
+            guard let index = Int(row), (0..<count).contains(index) else { throw CocoaError(.fileReadCorruptFile) }
+            result.insert(index)
+        }
+        guard !result.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        return result.sorted()
+    }
+
     var leadIn: Int64 = 0
     var leadOut: Int64 = 0
     var gap: Int64 = 0
