@@ -49,6 +49,9 @@ struct SubtitleEditor: View {
                             }
                             if selecting {
                                 Button(ui("Tümünü seç")) { selected = Set(model.document.lines.map(\.id)) }
+                                Button(ui("Seçimi tersine çevir", "Invert selection")) {
+                                    selected = Set(model.document.lines.map(\.id)).subtracting(selected)
+                                }
                             }
                             Button(ui("Koşula göre seç")) { showSelection = true }
                             Button(ui("Çakışanları seç", "Select overlaps")) {
@@ -79,6 +82,7 @@ struct SubtitleEditor: View {
                             Button(ui("Zamanı kaydır")) { showShift = true }
                             Button(ui("Zamanlama düzelt")) { showTiming = true }
                             if !selected.isEmpty {
+                                if selected.count > 1 { multiLineTools }
                                 Button(ui("Satırları kopyala")) {
                                     UIPasteboard.general.string = model.document.copiedRows(selected)
                                     model.statusMessage = ui("\(selected.count) satır kopyalandı", "\(selected.count) lines copied")
@@ -178,6 +182,39 @@ struct SubtitleEditor: View {
             }
         } message: {
             Text(ui("Milisaniye cinsinden ileri veya geri kaydırın. Örnek −500 veya 1200."))
+        }
+    }
+
+    @ViewBuilder private var multiLineTools: some View {
+        Menu(ui("Birleştir", "Join lines")) {
+            Button(ui("Metinleri birleştir", "Concatenate")) {
+                model.commitEdit(model.document.joined(selected, mode: .concatenate))
+            }
+            Button(ui("İlk metni koru", "Keep first text")) {
+                model.commitEdit(model.document.joined(selected, mode: .keepFirst))
+            }
+            Button(ui("Karaoke olarak birleştir", "Join as karaoke")) {
+                model.commitEdit(model.document.joined(selected, mode: .karaoke))
+            }
+        }
+        Menu(ui("Zamanları bitiştir", "Make times continuous")) {
+            Button(ui("Başlangıçları değiştir", "Change starts")) { makeContinuous(true) }
+            Button(ui("Bitişleri değiştir", "Change ends")) { makeContinuous(false) }
+        }
+        if selected.count == 2 {
+            Button(ui("Yer değiştir", "Swap lines")) {
+                let pair = model.document.lines.filter { selected.contains($0.id) }
+                guard pair.count == 2 else { return }
+                batch { [$0.id == pair[0].id ? pair[1] : pair[0]] }
+            }
+        }
+    }
+
+    private func makeContinuous(_ adjustStarts: Bool) {
+        if let script = model.document.continuous(selected, adjustStarts: adjustStarts) {
+            model.commitEdit(script)
+        } else {
+            model.editError = ui("Satırların zaman sırasını kontrol edin.", "Check the line order and times.")
         }
     }
 

@@ -18,12 +18,19 @@ enum SubtitleOCR {
         let start: Int64
         var end: Int64
         var text: String
+        var originals: [Data] = []
 
         var row: String {
             let safe = text.replacingOccurrences(of: "{", with: "\\{")
                 .replacingOccurrences(of: "}", with: "\\}").replacingOccurrences(of: "\n", with: "\\N")
             return "Dialogue: 0,\(SubtitleLine.timestamp(start)),\(SubtitleLine.timestamp(end)),Default,,0,0,0,,\(safe)"
         }
+    }
+
+    static func languages() -> [String] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        return (try? request.supportedRecognitionLanguages()) ?? []
     }
 
     static func recognizer(area: Area, language: String) throws -> VNRecognizeTextRequest {
@@ -35,7 +42,9 @@ enum SubtitleOCR {
         request.usesCPUOnly = true
         #endif
         let supported = try request.supportedRecognitionLanguages()
-        if let match = supported.first(where: { $0.hasPrefix(language + "-") || $0 == language }) {
+        if supported.contains(language) {
+            request.recognitionLanguages = [language]
+        } else if let match = supported.first(where: { $0.hasPrefix(language + "-") }) {
             request.recognitionLanguages = [match]
         } else {
             request.automaticallyDetectsLanguage = true

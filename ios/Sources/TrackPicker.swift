@@ -18,6 +18,8 @@ struct TrackPicker: View {
     @State private var progress = 0.0
     @State private var scanning = false
     @State private var pgs: EmbeddedSubtitles.Track?
+    @State private var choosingPGS: EmbeddedSubtitles.Track?
+    @AppStorage("pgsLanguage") private var pgsLanguage = "auto"
     @State private var cues: [SubtitleOCR.Cue] = []
 
     private func open(_ script: String) {
@@ -36,6 +38,14 @@ struct TrackPicker: View {
                 ProgressView(value: progress) { Text(ui("Taranıyor · \(Int(progress * 100))%", "Scanning · \(Int(progress * 100))%")) }
                 Button(ui("Taramayı durdur"), role: .destructive) { scanning = false }
             } else if !cues.isEmpty {
+                let review = cues.indices.filter { !cues[$0].originals.isEmpty }
+                if !review.isEmpty {
+                    NavigationLink {
+                        PGSReview(cues: $cues, indices: review)
+                    } label: {
+                        Label(ui("Görüntüden düzelt", "Review images") + " (\(review.count))", systemImage: "pencil")
+                    }
+                }
                 Button(ui("\(cues.count) satırı düzenleyicide aç", "Open \(cues.count) lines in editor")) {
                     open(model.subtitleTemplate + cues.map(\.row).joined(separator: "\n") + "\n")
                 }
@@ -75,11 +85,7 @@ struct TrackPicker: View {
                 ForEach(choices) { choice in
                     Button {
                         if choice.pgs {
-                            pgs = choice
-                            message = ""
-                            progress = 0
-                            cues.removeAll()
-                            scanning = true
+                            choosingPGS = choice
                         } else {
                             selected = choice
                             request = UUID()
@@ -87,28 +93,48 @@ struct TrackPicker: View {
                     } label: {
                         Label(choice.title + (choice.pgs ? " · OCR" : ""), systemImage: "captions.bubble")
                             .frame(minHeight: 44)
-                    }.disabled(loading || scanning || (choice.bitmap && !choice.pgs))
+                    }.disabled(loading || scanning || !cues.isEmpty || (choice.bitmap && !choice.pgs))
                 }
                 scanControls
             }
             .navigationTitle(ui("Altyazıyı çıkar"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button(ui("Kapat")) { dismiss() } }
+            .sheet(item: $choosingPGS) { track in
+                NavigationStack {
+                    Form {
+                        Text(track.title)
+                        Picker(ui("OCR dili", "OCR language"), selection: $pgsLanguage) {
+                            Text(ui("Otomatik")).tag("auto")
+                            ForEach(SubtitleOCR.languages(), id: \.self) { code in
+                                Text(Locale(identifier: ui("tr", "en")).localizedString(forIdentifier: code) ?? code).tag(code)
+                            }
+                        }
+                        Button(ui("Taramayı başlat", "Start scan")) {
+                            choosingPGS = nil
+                            pgs = track
+                            message = ""
+                            progress = 0
+                            scanning = true
+                        }
+                    }
+                    .navigationTitle("PGS · OCR")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { Button(ui("İptal")) { choosingPGS = nil } }
+                }.presentationDetents([.medium, .large])
+            }
             .task(id: scanning) {
                 guard scanning else { return }
                 do {
                     let result: [SubtitleOCR.Cue]
                     if let pgs, let source = model.mkvSource {
-                        result = try await SubtitleOCR.scanPGS(source, stream: pgs.id, language: language) { progress = $0 }
+                        result = try await SubtitleOCR.scanPGS(source, stream: pgs.id, language: pgsLanguage) { progress = $0 }
                     } else {
                         result = try await SubtitleOCR.scan(url, area: area, step: step, language: language) { progress = $0 }
                     }
                     try Task.checkCancellation()
                     cues = result
                     if result.isEmpty { message = ui("Yazı bulunamadı.", "No text found.") }
-                    if result.contains(where: { $0.text.contains("[?]") }) {
-                        message = ui("Okunamayan satırlar [?] ile işaretlendi.", "Unreadable lines are marked [?].")
-                    }
                 } catch {
                     if Task.isCancelled { return }
                     message = pgs == nil ? ui("Video taranamadı.") : ui("Altyazı parçası okunamadı.")
@@ -162,5 +188,30 @@ struct TrackPicker: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+private struct PGSReview: View {
+    @Binding var cues: [SubtitleOCR.Cue]
+    let indices: [Int]
+
+    var body: some View {
+        List(indices, id: \.self) { index in
+            VStack(alignment: .leading, spacing: 10) {
+                Text("\(SubtitleLine.timestamp(cues[index].start)) → \(SubtitleLine.timestamp(cues[index].end))")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                ForEach(cues[index].originals.indices, id: \.self) { part in
+                    if let image = UIImage(data: cues[index].originals[part]) {
+                        Image(uiImage: image).resizable().scaledToFit()
+                            .frame(maxWidth: .infinity, minHeight: 56)
+                            .background(Color(white: 0.26), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+                TextField(ui("Metin"), text: $cues[index].text, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+            }.padding(.vertical, 6)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle(ui("Görüntüden düzelt", "Review images"))
     }
 }

@@ -300,6 +300,39 @@ struct SubtitleDocument {
         return rows.joined(separator: newline)
     }
 
+    enum JoinMode { case concatenate, keepFirst, karaoke }
+
+    func joined(_ selection: Set<Int>, mode: JoinMode) -> String {
+        let chosen = lines.filter { selection.contains($0.id) }
+        guard chosen.count >= 2, var first = chosen.first else { return script }
+        first.start = chosen.map(\.start).min() ?? first.start
+        first.end = chosen.map(\.end).max() ?? first.end
+        switch mode {
+        case .keepFirst: break
+        case .concatenate: first.text = chosen.map(\.text).joined(separator: "\\N")
+        case .karaoke:
+            let ordered = chosen.sorted { $0.start < $1.start }
+            first.text = ordered.indices.map { index in
+                let end = index + 1 < ordered.count ? ordered[index + 1].start : first.end
+                return "{\\k\((end - ordered[index].start) / 10)}" + ordered[index].text
+            }.joined()
+        }
+        return editing(selection) { $0.id == first.id ? [first] : [] }
+    }
+
+    func continuous(_ selection: Set<Int>, adjustStarts: Bool) -> String? {
+        var chosen = lines.filter { selection.contains($0.id) }
+        guard chosen.count > 1 else { return nil }
+        for index in 1..<chosen.count {
+            if adjustStarts { chosen[index].start = chosen[index - 1].end }
+            else { chosen[index - 1].end = chosen[index].start }
+        }
+        guard chosen.allSatisfy(\.isValid) else { return nil }
+        var rows = source
+        for line in chosen { rows[line.id] = render(line) }
+        return rows.joined(separator: newline)
+    }
+
     func editing(_ selection: Set<Int>, transform: (SubtitleLine) -> [SubtitleLine]) -> String {
         var rows = source
         for line in lines.reversed() where selection.contains(line.id) {

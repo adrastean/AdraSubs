@@ -17,7 +17,8 @@ struct StartView: View {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Image(systemName: "captions.bubble.fill").font(.system(size: 42)).foregroundStyle(.indigo)
+                        Image("AdraLogo.jpg").resizable().scaledToFill().frame(width: 64, height: 64)
+                            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                         Spacer()
                         Menu {
                             Picker(ui("Dil"), selection: $language) {

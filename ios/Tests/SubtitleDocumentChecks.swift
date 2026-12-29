@@ -20,6 +20,13 @@ struct SubtitleDocumentChecks {
             ""
         ].joined(separator: "\r\n")
         let document = SubtitleDocument(source)
+        let pairIDs = Set(document.lines.map(\.id))
+        let combined = SubtitleDocument(document.joined(pairIDs, mode: .karaoke))
+        precondition(combined.lines.count == 1 && combined.lines[0].end == 4000)
+        precondition(combined.lines[0].text == #"{\k100}{\i1}Hello, world{\k200}{\pos(10,20)}İkinci"#)
+        let gapDoc = SubtitleDocument(source.replacingOccurrences(of: "2,0:00:02.00", with: "2,0:00:02.50"))
+        precondition(SubtitleDocument(gapDoc.continuous(pairIDs, adjustStarts: true)!).lines[1].start == 2000)
+        precondition(SubtitleDocument(gapDoc.continuous(pairIDs, adjustStarts: false)!).lines[0].end == 2500)
         precondition(SubtitleLine.enteredSeconds("12,5") == 12500)
         precondition(SubtitleLine.enteredSeconds("0.01") == 10)
         precondition(SubtitleLine.enteredSeconds("125") == 125000)

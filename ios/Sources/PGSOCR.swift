@@ -1,7 +1,23 @@
 import Foundation
 import CoreGraphics
+import ImageIO
 
 extension SubtitleOCR {
+    private static func preview(_ pixels: UnsafePointer<UInt32>, width: Int, height: Int) -> Data? {
+        let data = Data(bytes: pixels, count: width * height * 4)
+        let png = NSMutableData()
+        let flags = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.first.rawValue
+        guard let provider = CGDataProvider(data: data as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo(rawValue: flags), provider: provider, decode: nil,
+                                  shouldInterpolate: false, intent: .defaultIntent),
+              let destination = CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? png as Data : nil
+    }
+
     static func scanPGS(_ url: URL, stream: Int32, language: String,
                         progress: @escaping @MainActor (Double) -> Void) async throws -> [Cue] {
         let access = url.startAccessingSecurityScopedResource()
@@ -19,7 +35,7 @@ extension SubtitleOCR {
             if cue.end > cue.start { cues.append(cue) }
         }
 
-        let success = readPGS(url.path, stream) { start, duration, total, pixels, width, height in
+        let success = readPGS(url.path, stream) { start, duration, total, pixels, width, height, original in
             guard !Task.isCancelled, start >= -3_600_000_000, start < 3_600_000_000 else { return false }
             let time = max(0, (start + 5) / 10 * 10)
             if total > 0 {
@@ -46,6 +62,10 @@ extension SubtitleOCR {
                 let end = duration > 0 && duration < 3_600_000_000
                     ? max(time + 10, (start + duration + 5) / 10 * 10) : Int64.max
                 pending = Cue(start: time, end: end, text: line)
+            }
+            if line.contains("[?]"), let original {
+                guard let png = preview(original, width: w, height: h) else { return false }
+                pending?.originals.append(png)
             }
             return true
         }

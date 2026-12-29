@@ -13,18 +13,25 @@ static bool render(const AVSubtitleRect *rect, int64_t start, int64_t duration,
     const int margin = 20;
     int width = rect->w + 2 * margin, height = rect->h + 2 * margin;
     uint8_t *pixels = calloc(width, height);
-    if (!pixels) return false;
+    uint32_t *original = calloc((size_t)width * height, sizeof(uint32_t));
+    if (!pixels || !original) {
+        free(pixels);
+        free(original);
+        return false;
+    }
     const uint32_t *palette = (const uint32_t *)rect->data[1];
     for (int y = 0; y < rect->h; y++) {
         const uint8_t *row = rect->data[0] + (size_t)y * rect->linesize[0];
         uint8_t *dest = pixels + (y + margin) * width + margin;
         for (int x = 0; x < rect->w; x++) {
             uint32_t color = palette[row[x]];
+            original[(y + margin) * width + x + margin] = color;
             unsigned light = 77 * ((color >> 16) & 255) + 150 * ((color >> 8) & 255) + 29 * (color & 255);
             dest[x] = (light * (color >> 24)) / (255 * 256);
         }
     }
-    bool ok = frame(start, duration, total, pixels, width, height);
+    bool ok = frame(start, duration, total, pixels, width, height, original);
+    free(original);
     free(pixels);
     return ok;
 }
@@ -60,7 +67,7 @@ bool readPGS(const char *path, int index, PGSFrame frame) {
             if (ok && available) {
                 int64_t start = av_rescale_q(packet->pts, stream->time_base, ms) - origin;
                 int64_t duration = av_rescale_q(packet->duration, stream->time_base, ms);
-                if (!subtitle.num_rects) ok = frame(start, 0, total, NULL, 0, 0);
+                if (!subtitle.num_rects) ok = frame(start, 0, total, NULL, 0, 0, NULL);
                 for (unsigned i = 0; ok && i < subtitle.num_rects; i++) {
                     ok = render(subtitle.rects[i], start, duration, total, frame);
                 }
