@@ -157,18 +157,12 @@ struct TrackPicker: View {
                         open(script)
                     } else {
                         if let source = model.mkvSource {
-                            do {
-                                choices = try await MKVConverter.tracks(source)
-                                message = choices.contains(where: { $0.bitmap && !$0.pgs })
-                                    ? ui("Görüntü tabanlı parçalar metin olarak çıkarılamıyor.", "Bitmap tracks cannot be extracted as text.")
-                                    : ""
-                                if !choices.isEmpty { return }
-                            } catch {
-                                choices = try await EmbeddedSubtitles.tracks(url)
-                                message = ui("Orijinal MKV okunamadı. MP4 parçaları gösteriliyor.",
-                                             "Could not read the original MKV. Showing MP4 tracks.")
-                                return
-                            }
+                            choices = try await MKVConverter.tracks(source)
+                            message = choices.contains(where: { $0.bitmap && !$0.pgs })
+                                ? ui("Görüntü tabanlı parçalar metin olarak çıkarılamıyor.", "Bitmap tracks cannot be extracted as text.")
+                                : ""
+                            if choices.isEmpty { message = ui("Ayrı altyazı parçası bulunamadı.") }
+                            return
                         }
                         choices = try await EmbeddedSubtitles.tracks(url)
                         message = choices.isEmpty ? ui("Ayrı altyazı parçası bulunamadı.") : ""

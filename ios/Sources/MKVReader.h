@@ -1,0 +1,16 @@
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct MKVReader MKVReader;
+MKVReader * _Nullable mkvOpen(const char * _Nonnull path, bool audio);
+void mkvClose(MKVReader * _Nonnull reader);
+int64_t mkvDuration(MKVReader * _Nonnull reader);
+double mkvAspect(MKVReader * _Nonnull reader);
+
+// Direction is -1, 0 or 1. A null output means the displayed frame has not changed.
+typedef void (^MKVImage)(const uint8_t * _Nonnull bgra, int width, int height);
+int64_t mkvFrame(MKVReader * _Nonnull reader, int64_t time, int direction, MKVImage _Nonnull output);
+bool mkvAudioSeek(MKVReader * _Nonnull reader, int64_t time);
+int mkvAudio(MKVReader * _Nonnull reader, float * _Nonnull stereo, int samples);
+typedef bool (^MKVPacket)(int64_t time, bool key);
+bool mkvPackets(MKVReader * _Nonnull reader, MKVPacket _Nonnull output);

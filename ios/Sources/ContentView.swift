@@ -42,7 +42,6 @@ struct ContentView: View {
     @State private var gallery = false
     @State private var movie: PhotosPickerItem?
     @State private var importingMovie = false
-    @State private var conversion: Task<Void, Never>?
     @State private var choosingVideo = false
     @State private var showImporter = false
     @State private var showExporter = false
@@ -80,13 +79,12 @@ struct ContentView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.draft?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hideControls)
         .overlay {
-            if conversion != nil {
+            if model.openingMKV {
                 ZStack {
                     Color.black.opacity(0.35).ignoresSafeArea()
                     VStack(spacing: 16) {
-                        ProgressView(ui("MKV → MP4 dönüştürülüyor", "Converting MKV → MP4"))
-                        Button(ui("İptal")) { conversion?.cancel(); MKVConverter.cancel() }
-                            .disabled(conversion?.isCancelled == true)
+                        ProgressView(ui("MKV açılıyor", "Opening MKV"))
+                        Button(ui("İptal")) { model.cancelVideoLoad() }
                     }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                 }
             } else if importingMovie {
@@ -160,7 +158,7 @@ struct ContentView: View {
         .sheet(isPresented: $showFonts) { ProjectFonts(document: model.document) }
         .sheet(isPresented: $showFrame) {
             if let url = model.videoURL {
-                FramePreview(url: url, time: model.currentTimeMs, overlay: model.subtitleImage)
+                FramePreview(url: url, time: model.currentTimeMs, overlay: model.subtitleImage, mkvImage: model.mkvImage)
             }
         }
         .confirmationDialog(ui("Kaydedilmemiş değişiklikler var"), isPresented: $confirmDiscard,
@@ -209,21 +207,7 @@ struct ContentView: View {
     }
 
     private func openVideo(_ url: URL, video: LibraryVideo? = nil) {
-        guard url.pathExtension.lowercased() == "mkv" else { model.loadVideo(url: url, video: video); return }
-        guard conversion == nil else { return }
-        conversion = Task {
-            defer { conversion = nil }
-            do {
-                let output = try await MKVConverter.convert(url)
-                if Task.isCancelled { try? FileManager.default.removeItem(at: output) }
-                else { model.loadVideo(url: output, temporary: true, video: video, mkv: url) }
-            } catch {
-                if !Task.isCancelled {
-                    model.editError = ui("MKV dönüştürülemedi. Dosyayı ve boş alanı kontrol edin.",
-                                         "Could not convert MKV. Check the file and available space.")
-                }
-            }
-        }
+        model.loadVideo(url: url, video: video)
     }
 
     private var fullPlayer: some View {
@@ -343,7 +327,9 @@ struct ContentView: View {
                 height: (width / model.aspectRatio * displayScale).rounded() / displayScale
             )
             ZStack {
-                if model.hasVideo {
+                if let image = model.mkvImage {
+                    Image(decorative: image, scale: 1).resizable()
+                } else if model.hasVideo {
                     VideoPlayerContainer(player: model.player)
                 } else {
                     testCanvas

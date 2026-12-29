@@ -17,6 +17,24 @@ final class LibAssRenderer {
 @main
 struct EditorChecks {
     @MainActor static func main() async throws {
+        let mkv = URL(fileURLWithPath: "ios/Tests/playback.mkv")
+        let stream = try MKVStream(mkv)
+        let initial = try stream.frame(at: 0)
+        precondition(initial.time == 0 && initial.image?.width == 160 && stream.duration == 2000)
+        let forward = try stream.frame(at: initial.time, direction: 1)
+        precondition(forward.time == 40 && forward.image != nil)
+        let jumped = try stream.frame(at: 1285)
+        precondition(jumped.time == 1280 && jumped.image != nil)
+        let backward = try stream.frame(at: jumped.time, direction: -1)
+        precondition(backward.time == 1240 && backward.image != nil)
+        let audio = try MKVStream(mkv, audio: true)
+        try audio.seekAudio(1000)
+        let samples = audio.samples(4800)
+        precondition(samples.count == 9600 && samples.contains { abs($0) > 0.05 })
+        let frames = try await MKVStream.keyframes(mkv)
+        precondition(frames.times.count == 50 && frames.keys.contains(10))
+        let waveform = try await MKVStream.waveform(mkv, start: 1000, length: 100)
+        precondition(waveform.count == 1600 && waveform.contains { abs($0) > 0.05 })
         let probe = #"{"streams":[{"index":2,"codec_name":"hdmv_pgs_subtitle"},{"index":5,"codec_name":"ass","tags":{"language":"tur","title":"Türkçe"}},{"index":7,"codec_name":"subrip"}]}"#
         let tracks = try EmbeddedSubtitles.parseMKV(Data(probe.utf8))
         precondition(tracks.map(\.id) == [2, 5, 7] && tracks[0].bitmap && !tracks[1].bitmap)

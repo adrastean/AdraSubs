@@ -142,6 +142,7 @@ struct FramePreview: View {
     let url: URL
     let time: Int64
     let overlay: CGImage?
+    let mkvImage: CGImage?
     @Environment(\.dismiss) private var dismiss
     @State private var frame: UIImage?
     private struct Snapshot: Identifiable {
@@ -185,6 +186,10 @@ struct FramePreview: View {
             .toolbar { Button(ui("Kapat")) { dismiss() } }
             .sheet(item: $result) { snapshot in ExportShare(items: [snapshot.image]) }
             .task {
+                if let mkvImage {
+                    frame = UIImage(cgImage: mkvImage)
+                    return
+                }
                 let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
                 generator.appliesPreferredTrackTransform = true
                 generator.requestedTimeToleranceBefore = .zero

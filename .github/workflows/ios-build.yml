@@ -28,18 +28,6 @@ jobs:
             exit 1
           }
 
-      - name: Satır işlemleri, video altyazıları ve Vision OCR
-        run: |
-          swiftc ios/Sources/{VideoLibrary,PlayerViewModel,SubtitleDocument,ASSOverrides,SubRip,EmbeddedSubtitles,SubtitleOCR,Language,ASSColor}.swift ios/Tests/EditorChecks.swift -o "$RUNNER_TEMP/editor-checks" 2>"$RUNNER_TEMP/errors" || {
-            cat "$RUNNER_TEMP/errors"
-            grep 'error:' "$RUNNER_TEMP/errors" | sed 's/^/::error::/'
-            exit 1
-          }
-          "$RUNNER_TEMP/editor-checks" 2>"$RUNNER_TEMP/errors" || {
-            head -n 3 "$RUNNER_TEMP/errors" | sed 's/^/::error::/'
-            exit 1
-          }
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
@@ -102,6 +90,23 @@ jobs:
             DYLD_FRAMEWORK_PATH="$frameworks" "$RUNNER_TEMP/pgs-checks"
           } 2>"$RUNNER_TEMP/pgs-errors" || {
             head -n 12 "$RUNNER_TEMP/pgs-errors" | sed 's/^/::error::/'
+            exit 1
+          }
+
+      - name: Satır işlemleri, video altyazıları ve Vision OCR
+        run: |
+          frameworks="$RUNNER_TEMP/pgs-frameworks"
+          if ! clang -fblocks -F "$frameworks" -c ios/Sources/MKVReader.c -o "$RUNNER_TEMP/mkv.o" 2>"$RUNNER_TEMP/errors" ||
+            ! swiftc -F "$frameworks" -import-objc-header ios/Sources/PGS.h \
+              ios/Sources/{MKVPlayback,VideoLibrary,PlayerViewModel,SubtitleDocument,ASSOverrides,SubRip,EmbeddedSubtitles,SubtitleOCR,Language,ASSColor}.swift ios/Tests/EditorChecks.swift \
+              "$RUNNER_TEMP/mkv.o" -framework libavformat -framework libavcodec -framework libavutil \
+              -framework libswresample -framework libswscale -o "$RUNNER_TEMP/editor-checks" 2>"$RUNNER_TEMP/errors"; then
+            cat "$RUNNER_TEMP/errors"
+            grep 'error:' "$RUNNER_TEMP/errors" | sed 's/^/::error::/'
+            exit 1
+          fi
+          DYLD_FRAMEWORK_PATH="$frameworks" "$RUNNER_TEMP/editor-checks" 2>"$RUNNER_TEMP/errors" || {
+            head -n 3 "$RUNNER_TEMP/errors" | sed 's/^/::error::/'
             exit 1
           }
 

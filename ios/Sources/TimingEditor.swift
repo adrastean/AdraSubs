@@ -134,6 +134,7 @@ struct TimingEditor: View {
     private nonisolated static func keyframes(_ url: URL) async throws -> (times: [Int64], keys: [Int]) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        if url.pathExtension.lowercased() == "mkv" { return try await MKVStream.keyframes(url) }
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw CocoaError(.fileReadCorruptFile)

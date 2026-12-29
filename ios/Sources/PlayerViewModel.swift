@@ -168,7 +168,7 @@ final class PlayerViewModel: ObservableObject {
             guard let draft = self.draft else { return }
             let preview = self.document.scriptReplacing(draft, with: [draft])
             if self.renderer?.loadScript(preview) == true {
-                self.subtitleImage = self.renderer?.renderFrame(atMs: self.currentTimeMs).image
+                self.subtitleImage = self.renderer?.renderFrame(atMs: self.previewTime).image
             }
         }
     }
@@ -254,7 +254,7 @@ final class PlayerViewModel: ObservableObject {
             durationMs = max(15_000, updated.lines.map(\.end).max() ?? 0)
             if currentTimeMs > durationMs { seek(to: durationMs) }
         }
-        subtitleImage = renderer?.renderFrame(atMs: currentTimeMs).image
+        subtitleImage = renderer?.renderFrame(atMs: previewTime).image
         return true
     }
 
@@ -271,6 +271,11 @@ final class PlayerViewModel: ObservableObject {
     private var startTime: CFTimeInterval = 0
     @Published private(set) var videoURL: URL?
     private(set) var mkvSource: URL?
+    private var mkv: MKVPlayback?
+    @Published private(set) var mkvImage: CGImage?
+    private var mkvFrameTime: Int64 = 0
+    private var frameRequest = 0
+    @Published private(set) var openingMKV = false
     private var scopedVideoURL: URL?
     private var temporaryMovie: URL?
     @Published private(set) var looping = false
@@ -287,6 +292,18 @@ final class PlayerViewModel: ObservableObject {
 
     func stepFrame(_ direction: Int) {
         pause()
+        if let mkv {
+            frameRequest += 1
+            let request = frameRequest
+            mkv.show(mkvFrameTime, step: direction) { [weak self] time, image in
+                guard let self, self.frameRequest == request else { return }
+                self.mkvFrameTime = time
+                self.currentTimeMs = time
+                if let image { self.mkvImage = image }
+                self.render()
+            }
+            return
+        }
         guard let item = player.currentItem else { return }
         item.step(byCount: direction)
     }
@@ -307,7 +324,7 @@ final class PlayerViewModel: ObservableObject {
             forInterval: CMTime(value: 1, timescale: 60), queue: .main
         ) { [weak self] time in
             MainActor.assumeIsolated {
-                guard let self, self.hasVideo, !self.isPlaying, self.pendingSeek == nil,
+                guard let self, self.hasVideo, self.mkv == nil, !self.isPlaying, self.pendingSeek == nil,
                       time.seconds.isFinite else { return }
                 let position = max(0, min(self.durationMs, Int64((time.seconds * 1000).rounded())))
                 guard position != self.currentTimeMs else { return }
@@ -355,7 +372,8 @@ final class PlayerViewModel: ObservableObject {
             try? audio.setCategory(.playback, mode: .moviePlayback)
             try? audio.setActive(true)
             #endif
-            player.play()
+            if let mkv { mkv.play(at: currentTimeMs) }
+            else { player.play() }
         } else {
             startTime = CACurrentMediaTime() - Double(currentTimeMs) / 1000
         }
@@ -370,6 +388,7 @@ final class PlayerViewModel: ObservableObject {
         playbackEnd = nil
         looping = false
         player.pause()
+        mkv?.stop()
         #if os(iOS)
         if hasVideo { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
         #endif
@@ -386,7 +405,11 @@ final class PlayerViewModel: ObservableObject {
 
     func seek(to milliseconds: Int64) {
         currentTimeMs = min(max(0, milliseconds), durationMs)
-        if hasVideo {
+        if let mkv {
+            frameRequest += 1
+            if isPlaying { mkv.play(at: currentTimeMs) }
+            showMKV(at: currentTimeMs)
+        } else if hasVideo {
             let target = currentTimeMs
             pendingSeek = target
             let time = CMTime(value: target, timescale: 1000)
@@ -403,8 +426,22 @@ final class PlayerViewModel: ObservableObject {
         render()
     }
 
+    private func showMKV(at time: Int64) {
+        let request = frameRequest
+        mkv?.show(time) { [weak self] pts, image in
+            guard let self, self.frameRequest == request else { return }
+            self.mkvFrameTime = pts
+            if let image { self.mkvImage = image }
+            self.render()
+        }
+    }
+
     private func tick() {
-        if hasVideo {
+        if let mkv {
+            currentTimeMs = min(durationMs, mkv.position())
+            showMKV(at: currentTimeMs)
+            if currentTimeMs == durationMs && !looping { pause() }
+        } else if hasVideo {
             if let error = player.currentItem?.error {
                 pause()
                 statusMessage = error.localizedDescription
@@ -428,15 +465,17 @@ final class PlayerViewModel: ObservableObject {
             guard let draft, draft.isValid, draft.start < durationMs else { pause(); return }
             if currentTimeMs >= min(draft.end, durationMs) {
                 seek(to: draft.start)
-                if hasVideo { player.play() }
+                if hasVideo && mkv == nil { player.play() }
                 return
             }
         }
-        render()
+        if mkv == nil { render() }
     }
 
+    private var previewTime: Int64 { mkv == nil ? currentTimeMs : mkvFrameTime }
+
     private func render() {
-        guard let result = renderer?.renderFrame(atMs: currentTimeMs), result.changed else {
+        guard let result = renderer?.renderFrame(atMs: previewTime), result.changed else {
             return
         }
         subtitleImage = result.image
@@ -454,7 +493,8 @@ final class PlayerViewModel: ObservableObject {
     var subtitleTemplate: String { template }
 
     func closeVideo() {
-        videoLoad?.cancel()
+        cancelVideoLoad()
+        frameRequest += 1
         libraryVideo = nil
         restoredVideo = false
         pause()
@@ -466,42 +506,64 @@ final class PlayerViewModel: ObservableObject {
         pendingSeek = nil
         videoURL = nil
         mkvSource = nil
+        mkv = nil
+        mkvImage = nil
         hasVideo = false
         aspectRatio = 16 / 9
         durationMs = max(15_000, document.lines.map(\.end).max() ?? 0)
         seek(to: 0)
     }
 
-    func loadVideo(url: URL, temporary: Bool = false, video: LibraryVideo? = nil, mkv: URL? = nil) {
+    func cancelVideoLoad() {
         videoLoad?.cancel()
+        openingMKV = false
+    }
+
+    func loadVideo(url: URL, temporary: Bool = false, video: LibraryVideo? = nil) {
+        cancelVideoLoad()
+        openingMKV = url.pathExtension.lowercased() == "mkv"
+        let isMKV = openingMKV
         statusMessage = ui("Video yükleniyor…")
         videoLoad = Task { [weak self] in
             let scoped = url.startAccessingSecurityScopedResource()
             var keepAccess = false
             defer {
+                if !Task.isCancelled { self?.openingMKV = false }
                 if temporary && !keepAccess { try? FileManager.default.removeItem(at: url) }
                 if scoped && !keepAccess { url.stopAccessingSecurityScopedResource() }
             }
             do {
-                let asset = AVURLAsset(url: url)
-                let duration = try await asset.load(.duration).seconds
-                let tracks = try await asset.loadTracks(withMediaType: .video)
-                guard let track = tracks.first, duration.isFinite, duration > 0 else {
-                    throw CocoaError(.fileReadCorruptFile)
-                }
-                let size = try await track.load(.naturalSize)
-                let transform = try await track.load(.preferredTransform)
-                let displaySize = size.applying(transform)
-                guard abs(displaySize.width) > 0, abs(displaySize.height) > 0 else {
-                    throw CocoaError(.fileReadCorruptFile)
+                let direct = isMKV ? try await MKVPlayback.open(url) : nil
+                let item: AVPlayerItem?
+                let duration: Int64
+                let aspect: CGFloat
+                if let direct {
+                    item = nil
+                    duration = direct.video.duration
+                    aspect = direct.video.aspect
+                } else {
+                    let asset = AVURLAsset(url: url)
+                    let seconds = try await asset.load(.duration).seconds
+                    let tracks = try await asset.loadTracks(withMediaType: .video)
+                    guard let track = tracks.first, seconds.isFinite, seconds > 0 else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    let size = try await track.load(.naturalSize)
+                    let transform = try await track.load(.preferredTransform)
+                    let displaySize = size.applying(transform)
+                    guard abs(displaySize.width) > 0, abs(displaySize.height) > 0 else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    aspect = abs(displaySize.width / displaySize.height)
+                    duration = max(1, Int64((seconds * 1000).rounded()))
+                    let playerItem = AVPlayerItem(asset: asset)
+                    if let group = try? await asset.loadMediaSelectionGroup(for: .legible), group.allowsEmptySelection {
+                        playerItem.select(nil, in: group)
+                    }
+                    item = playerItem
                 }
                 guard let self, !Task.isCancelled else { return }
                 self.pause()
-                let item = AVPlayerItem(asset: asset)
-                if let group = try? await asset.loadMediaSelectionGroup(for: .legible), group.allowsEmptySelection {
-                    item.select(nil, in: group)
-                }
-                guard !Task.isCancelled else { return }
                 let session = try video?.read()
                 let previous = self.libraryVideo
                 try previous?.save(script: self.editingScript, position: self.currentTimeMs)
@@ -524,12 +586,16 @@ final class PlayerViewModel: ObservableObject {
                 if let old = self.temporaryMovie { try? FileManager.default.removeItem(at: old) }
                 self.temporaryMovie = temporary ? url : nil
                 self.scopedVideoURL = scoped ? url : nil
-                self.mkvSource = mkv
+                self.frameRequest += 1
+                self.mkv = direct
+                self.mkvImage = direct?.first
+                self.mkvFrameTime = 0
+                self.mkvSource = isMKV ? url : nil
                 self.videoURL = url
                 keepAccess = true
                 self.pendingSeek = nil
-                self.aspectRatio = abs(displaySize.width / displaySize.height)
-                self.durationMs = max(1, Int64((duration * 1000).rounded()))
+                self.aspectRatio = aspect
+                self.durationMs = duration
                 self.currentTimeMs = 0
                 self.hasVideo = true
                 if let session { self.seek(to: session.position) }

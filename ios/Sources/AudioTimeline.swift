@@ -9,6 +9,11 @@ private struct AudioSlice: Sendable {
     static func read(url: URL, start: Int64, length: Int64) async throws -> AudioSlice {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        if url.pathExtension.lowercased() == "mkv" {
+            let samples = try await MKVStream.waveform(url, start: start, length: length)
+            guard !samples.isEmpty else { throw CocoaError(.fileReadUnsupportedScheme) }
+            return try analyze(samples)
+        }
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
             throw CocoaError(.fileReadUnsupportedScheme)
