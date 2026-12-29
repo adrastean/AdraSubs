@@ -128,7 +128,7 @@ struct TrackPicker: View {
                 } catch {
                     if !Task.isCancelled {
                         message = ui("Altyazı parçası okunamadı.")
-+                    }
+                    }
                 }
             }
             .confirmationDialog(ui("Kaydedilmemiş değişiklikler silinsin mi?"), isPresented: $confirm, titleVisibility: .visible) {
