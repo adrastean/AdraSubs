@@ -54,6 +54,11 @@ struct SubtitleEditor: View {
                                 }
                             }
                             Button(ui("Koşula göre seç")) { showSelection = true }
+                            Button(ui("Bu karedeki satırları seç", "Select lines on this frame")) {
+                                let time = model.currentTimeMs
+                                selected = Set(model.document.lines.filter { $0.start <= time && time < $0.end }.map(\.id))
+                                selecting = !selected.isEmpty
+                            }
                             Button(ui("Çakışanları seç", "Select overlaps")) {
                                 selected = model.document.overlappingLines
                                 selecting = !selected.isEmpty

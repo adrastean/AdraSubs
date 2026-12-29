@@ -106,6 +106,27 @@ struct SubtitleDocument {
 
     var script: String { source.joined(separator: newline) }
 
+    static func fromText(_ input: String, template: String) throws -> String {
+        let rows = input.split(whereSeparator: \.isNewline).map {
+            $0.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "\u{FEFF}")))
+        }.filter { !$0.isEmpty }
+        guard !rows.isEmpty, rows.count < 1_800_000 else { throw CocoaError(.fileReadCorruptFile) }
+        return template + rows.enumerated().map { index, text in
+            let start = Int64(index) * 2000
+            let body = text.replacingOccurrences(of: "{", with: "\\{").replacingOccurrences(of: "}", with: "\\}")
+            return "Dialogue: 0,\(SubtitleLine.timestamp(start)),\(SubtitleLine.timestamp(start + 2000)),Default,,0,0,0,,\(body)"
+        }.joined(separator: "\n") + "\n"
+    }
+
+    var plainText: String {
+        lines.map { line in
+            line.text.replacingOccurrences(of: #"(?<!\\)\{[^}]*\}"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: "\\N", with: " ").replacingOccurrences(of: "\\n", with: " ")
+                .replacingOccurrences(of: "\\h", with: " ").replacingOccurrences(of: "\\{", with: "{")
+                .replacingOccurrences(of: "\\}", with: "}")
+        }.joined(separator: "\n")
+    }
+
     func moving(_ selection: Set<Int>, down: Bool) -> String {
         var rows = source
         var occupied = selection

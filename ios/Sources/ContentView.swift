@@ -54,6 +54,7 @@ struct ContentView: View {
     @State private var showProperties = false
     @State private var showFilters = false
     @State private var showFonts = false
+    @State private var showFrame = false
     @State private var visual = false
     @State private var tool: VisualTool = .position
     @State private var beforeVisual = ""
@@ -157,6 +158,11 @@ struct ContentView: View {
             FilteredExport(document: model.document, time: model.currentTimeMs)
         }
         .sheet(isPresented: $showFonts) { ProjectFonts(document: model.document) }
+        .sheet(isPresented: $showFrame) {
+            if let url = model.videoURL {
+                FramePreview(url: url, time: model.currentTimeMs, overlay: model.subtitleImage)
+            }
+        }
         .confirmationDialog(ui("Kaydedilmemiş değişiklikler var"), isPresented: $confirmDiscard,
                             titleVisibility: .visible) {
             Button(ui("Değişiklikleri bırak"), role: .destructive) { replaceConfirmed() }
@@ -184,7 +190,7 @@ struct ContentView: View {
         }
         .fileImporter(
             isPresented: $showImporter,
-            allowedContentTypes: choosingVideo ? [.movie, UTType(filenameExtension: "mkv") ?? .data] : [ASSFile.type, ASSFile.srt]
+            allowedContentTypes: choosingVideo ? [.movie, UTType(filenameExtension: "mkv") ?? .data] : ASSFile.readableContentTypes
         ) { result in
             switch result {
             case .success(let url):
@@ -458,6 +464,12 @@ struct ContentView: View {
                     Button(ui("Zamana git", "Jump to time")) { destination = ""; jump = true }
                     Button(ui("Önceki altyazı", "Previous subtitle")) { model.jumpSubtitle(forward: false) }
                     Button(ui("Sonraki altyazı", "Next subtitle")) { model.jumpSubtitle(forward: true) }
+                    if model.hasVideo {
+                        Button(ui("Kareyi paylaş", "Share frame")) {
+                            model.pause()
+                            showFrame = true
+                        }
+                    }
                 } label: {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(SubtitleLine.timestamp(model.currentTimeMs)).bold()

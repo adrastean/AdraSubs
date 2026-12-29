@@ -20,6 +20,9 @@ struct SubtitleDocumentChecks {
             ""
         ].joined(separator: "\r\n")
         let document = SubtitleDocument(source)
+        let fromTXT = try SubtitleDocument(SubtitleDocument.fromText("İlk\r\n\r\nMetin, iki", template: "[Events]\n"))
+        precondition(fromTXT.lines.map(\.start) == [0, 2000] && fromTXT.plainText == "İlk\nMetin, iki")
+        precondition(document.plainText == "Hello, world\nİkinci")
         let pairIDs = Set(document.lines.map(\.id))
         let importedFrames = try TimingProcessor.frameNumbers("# keyframe format v1\r\nfps 0\r\n5\r\n0\r\n5", count: 6)
         precondition(importedFrames == [0, 5])

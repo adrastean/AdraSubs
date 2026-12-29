@@ -550,12 +550,17 @@ final class PlayerViewModel: ObservableObject {
         }
         do {
             let input = try String(contentsOf: url, encoding: .utf8)
-            let isSRT = url.pathExtension.lowercased() == "srt"
-            let content = isSRT ? try SubRip.parse(input, template: template) : input
+            let ext = url.pathExtension.lowercased()
+            let content: String
+            switch ext {
+            case "srt": content = try SubRip.parse(input, template: template)
+            case "txt": content = try SubtitleDocument.fromText(input, template: template)
+            default: content = input
+            }
             guard install(SubtitleDocument(content)) else { return false }
             resetHistory()
-            subtitleURL = isSRT ? nil : url
-            savedScript = isSRT ? "" : content
+            subtitleURL = ext == "ass" ? url : nil
+            savedScript = subtitleURL == nil ? "" : content
             autosave()
             statusMessage = ui("Altyazı yüklendi • \(url.lastPathComponent)", "Subtitles loaded • \(url.lastPathComponent)")
             return true

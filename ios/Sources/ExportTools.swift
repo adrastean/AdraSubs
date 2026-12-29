@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import AVFoundation
 
 struct FilteredExport: View {
     let document: SubtitleDocument
@@ -7,7 +8,7 @@ struct FilteredExport: View {
     @Environment(\.dismiss) private var dismiss
     @State private var options = SubtitleDocument.ExportOptions()
     @State private var visible = false
-    @State private var srt = false
+    @State private var format = "ass"
     @State private var convert = false
     @State private var input = 24000.0 / 1001
     @State private var output = 25.0
@@ -19,20 +20,21 @@ struct FilteredExport: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker(ui("Biçim", "Format"), selection: $srt) {
-                    Text("ASS").tag(false)
-                    Text("SRT").tag(true)
+                Picker(ui("Biçim", "Format"), selection: $format) {
+                    Text("ASS").tag("ass")
+                    Text("SRT").tag("srt")
+                    Text("TXT").tag("txt")
                 }.pickerStyle(.segmented)
                 Section {
                     Toggle(ui("Yalnız bu karedeki satırlar", "Only lines on this frame"), isOn: $visible)
                     if visible { Text(SubtitleLine.timestamp(time)).monospacedDigit() }
-                    if !srt {
+                    if format == "ass" {
                         Toggle(ui("Yorumları çıkar", "Remove comments"), isOn: $options.omitComments)
                         Toggle(ui("Proje yollarını temizle", "Remove project paths"), isOn: $options.cleanProject)
                         Toggle(ui("Eksik stilleri düzelt", "Fix missing styles"), isOn: $options.fixStyles)
                     }
                 }
-                Section {
+                if format != "txt" {
                     Toggle(ui("Kare hızını dönüştür", "Convert frame rate"), isOn: $convert)
                     if convert {
                         rate(ui("Kaynak", "Source"), $input)
@@ -49,7 +51,7 @@ struct FilteredExport: View {
                     Button(ui("Dışa aktar", "Export")) {
                         var settings = options
                         settings.visibleAt = visible ? time : nil
-                        settings.scale = convert ? input / output : 1
+                        settings.scale = convert && format != "txt" ? input / output : 1
                         if document.lines.contains(where: { Double($0.end) * settings.scale >= 3_599_999_995 }) {
                             error = ui("Dönüşüm ASS zaman sınırını aşıyor.", "Conversion exceeds the ASS time limit.")
                             return
@@ -60,13 +62,18 @@ struct FilteredExport: View {
                             error = ui("Geçerli satır bulunamadı.", "No valid lines to export.")
                             return
                         }
-                        file = ASSFile(script: srt ? SubRip.export(filtered) : script)
+                        switch format {
+                        case "txt": file = ASSFile(script: filtered.plainText)
+                        case "srt": file = ASSFile(script: SubRip.export(filtered))
+                        default: file = ASSFile(script: script)
+                        }
                         saving = true
                     }
                 }
             }
-            .fileExporter(isPresented: $saving, document: file, contentType: srt ? ASSFile.srt : ASSFile.type,
-                          defaultFilename: srt ? "AdraSubs-export.srt" : "AdraSubs-export.ass") { result in
+            .fileExporter(isPresented: $saving, document: file,
+                          contentType: format == "txt" ? .plainText : format == "srt" ? ASSFile.srt : ASSFile.type,
+                          defaultFilename: "AdraSubs-export." + format) { result in
                 switch result {
                 case .success: dismiss()
                 case .failure(let failure): error = failure.localizedDescription
@@ -118,15 +125,75 @@ struct ProjectFonts: View {
             }
             .navigationTitle(ui("Proje fontları", "Project fonts"))
             .toolbar { Button(ui("Kapat")) { dismiss() } }
-            .sheet(isPresented: $sharing) { FontShare(files: files) }
+            .sheet(isPresented: $sharing) { ExportShare(items: files) }
         }
     }
 }
 
-private struct FontShare: UIViewControllerRepresentable {
-    let files: [URL]
+private struct ExportShare: UIViewControllerRepresentable {
+    let items: [Any]
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: files, applicationActivities: nil)
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+struct FramePreview: View {
+    let url: URL
+    let time: Int64
+    let overlay: CGImage?
+    @Environment(\.dismiss) private var dismiss
+    @State private var frame: UIImage?
+    private struct Snapshot: Identifiable {
+        let id = UUID()
+        let image: UIImage
+    }
+    @State private var result: Snapshot?
+    @State private var subtitles = true
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                if let frame {
+                    ZStack {
+                        Image(uiImage: frame).resizable()
+                        if subtitles, let overlay {
+                            Image(decorative: overlay, scale: 1).resizable()
+                        }
+                    }.aspectRatio(frame.size.width / frame.size.height, contentMode: .fit)
+                    Toggle(ui("Altyazıları göster", "Show subtitles"), isOn: $subtitles).disabled(overlay == nil)
+                    Button(ui("Paylaş", "Share")) {
+                        var output = frame
+                        if subtitles, let overlay {
+                            let format = UIGraphicsImageRendererFormat()
+                            format.scale = 1
+                            output = UIGraphicsImageRenderer(size: frame.size, format: format).image { _ in
+                                frame.draw(at: .zero)
+                                UIImage(cgImage: overlay).draw(in: CGRect(origin: .zero, size: frame.size))
+                            }
+                        }
+                        result = Snapshot(image: output)
+                    }.buttonStyle(.borderedProminent)
+                } else if failed {
+                    Text(ui("Kare alınamadı.", "Could not capture frame."))
+                } else { ProgressView() }
+            }
+            .padding()
+            .navigationTitle(SubtitleLine.timestamp(time))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(ui("Kapat")) { dismiss() } }
+            .sheet(item: $result) { snapshot in ExportShare(items: [snapshot.image]) }
+            .task {
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                generator.appliesPreferredTrackTransform = true
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .zero
+                do {
+                    let image = try await generator.image(at: CMTime(value: time, timescale: 1000))
+                    frame = UIImage(cgImage: image.image)
+                } catch { failed = true }
+            }
+        }
+    }
 }

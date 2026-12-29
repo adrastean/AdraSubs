@@ -37,7 +37,7 @@ struct StartView: View {
                         .font(.headline).frame(maxWidth: .infinity, minHeight: 42)
                 }.buttonStyle(.borderedProminent)
                 VStack(spacing: 0) {
-                    action(ui("Altyazı aç"), ui("ASS veya SRT"), "doc.text", subtitles)
+                    action(ui("Altyazı aç"), "ASS · SRT · TXT", "doc.text", subtitles)
                     Divider().padding(.leading, 62)
                     action(ui("Video aç"), ui("Videodan altyazı çıkar"), "film", video)
                     Divider().padding(.leading, 62)
