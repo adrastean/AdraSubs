@@ -204,7 +204,7 @@ struct ContentView: View {
             do {
                 let output = try await MKVConverter.convert(url)
                 if Task.isCancelled { try? FileManager.default.removeItem(at: output) }
-                else { model.loadVideo(url: output, temporary: true, video: video) }
+                else { model.loadVideo(url: output, temporary: true, video: video, mkv: url) }
             } catch {
                 if !Task.isCancelled {
                     model.editError = ui("MKV dönüştürülemedi. Dosyayı ve boş alanı kontrol edin.",

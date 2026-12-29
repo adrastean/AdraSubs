@@ -17,6 +17,10 @@ final class LibAssRenderer {
 @main
 struct EditorChecks {
     @MainActor static func main() async throws {
+        let probe = #"{"streams":[{"index":2,"codec_name":"hdmv_pgs_subtitle"},{"index":5,"codec_name":"ass","tags":{"language":"tur","title":"Türkçe"}},{"index":7,"codec_name":"subrip"}]}"#
+        let tracks = try EmbeddedSubtitles.parseMKV(Data(probe.utf8))
+        precondition(tracks.map(\.id) == [2, 5, 7] && tracks[0].bitmap && !tracks[1].bitmap)
+        precondition(tracks[1].title.contains("Türkçe") && tracks[2].codec == "subrip")
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let folder = root.appendingPathComponent(UUID().uuidString)

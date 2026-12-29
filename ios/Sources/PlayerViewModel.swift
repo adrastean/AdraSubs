@@ -270,6 +270,7 @@ final class PlayerViewModel: ObservableObject {
     private var timer: Timer?
     private var startTime: CFTimeInterval = 0
     @Published private(set) var videoURL: URL?
+    private(set) var mkvSource: URL?
     private var scopedVideoURL: URL?
     private var temporaryMovie: URL?
     @Published private(set) var looping = false
@@ -464,13 +465,14 @@ final class PlayerViewModel: ObservableObject {
         temporaryMovie = nil
         pendingSeek = nil
         videoURL = nil
+        mkvSource = nil
         hasVideo = false
         aspectRatio = 16 / 9
         durationMs = max(15_000, document.lines.map(\.end).max() ?? 0)
         seek(to: 0)
     }
 
-    func loadVideo(url: URL, temporary: Bool = false, video: LibraryVideo? = nil) {
+    func loadVideo(url: URL, temporary: Bool = false, video: LibraryVideo? = nil, mkv: URL? = nil) {
         videoLoad?.cancel()
         statusMessage = ui("Video yükleniyor…")
         videoLoad = Task { [weak self] in
@@ -522,6 +524,7 @@ final class PlayerViewModel: ObservableObject {
                 if let old = self.temporaryMovie { try? FileManager.default.removeItem(at: old) }
                 self.temporaryMovie = temporary ? url : nil
                 self.scopedVideoURL = scoped ? url : nil
+                self.mkvSource = mkv
                 self.videoURL = url
                 keepAccess = true
                 self.pendingSeek = nil

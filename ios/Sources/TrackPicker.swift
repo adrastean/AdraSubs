@@ -6,6 +6,7 @@ struct TrackPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var choices: [EmbeddedSubtitles.Track] = []
     @State private var selected: EmbeddedSubtitles.Track?
+    @State private var request = UUID()
     @State private var message = ""
     @State private var confirm = false
     @State private var pending = ""
@@ -71,9 +72,9 @@ struct TrackPicker: View {
                 if loading { ProgressView(ui("Altyazı okunuyor")) }
                 if !message.isEmpty { Text(message) }
                 ForEach(choices) { choice in
-                    Button { selected = choice } label: {
+                    Button { selected = choice; request = UUID() } label: {
                         Label(choice.title, systemImage: "captions.bubble").frame(minHeight: 44)
-                    }.disabled(loading || scanning)
+                    }.disabled(loading || scanning || choice.bitmap)
                 }
                 scanControls
             }
@@ -93,20 +94,41 @@ struct TrackPicker: View {
                 }
                 scanning = false
             }
-            .task(id: selected?.id) {
+            .task(id: request) {
                 loading = true
                 defer { loading = false }
                 do {
                     if let selected {
-                        let script = try await EmbeddedSubtitles.extract(url, id: selected.id, template: model.subtitleTemplate)
+                        let script: String
+                        if let source = model.mkvSource, selected.codec != nil {
+                            script = try await MKVConverter.extract(source, track: selected)
+                        } else {
+                            script = try await EmbeddedSubtitles.extract(url, id: selected.id, template: model.subtitleTemplate)
+                        }
                         try Task.checkCancellation()
                         open(script)
                     } else {
+                        if let source = model.mkvSource {
+                            do {
+                                choices = try await MKVConverter.tracks(source)
+                                message = choices.contains(where: \.bitmap)
+                                    ? ui("Görüntü tabanlı parçalar metin olarak çıkarılamıyor.", "Bitmap tracks cannot be extracted as text.")
+                                    : ""
+                                if !choices.isEmpty { return }
+                            } catch {
+                                choices = try await EmbeddedSubtitles.tracks(url)
+                                message = ui("Orijinal MKV okunamadı. MP4 parçaları gösteriliyor.",
+                                             "Could not read the original MKV. Showing MP4 tracks.")
+                                return
+                            }
+                        }
                         choices = try await EmbeddedSubtitles.tracks(url)
                         message = choices.isEmpty ? ui("Ayrı altyazı parçası bulunamadı.") : ""
                     }
                 } catch {
-                    if !Task.isCancelled { message = ui("Altyazı parçası okunamadı.") }
+                    if !Task.isCancelled {
+                        message = ui("Altyazı parçası okunamadı.")
++                    }
                 }
             }
             .confirmationDialog(ui("Kaydedilmemiş değişiklikler silinsin mi?"), isPresented: $confirm, titleVisibility: .visible) {
