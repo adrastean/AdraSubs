@@ -4,19 +4,8 @@ Aşama 1, Rust çekirdeğinin karşılama metnini ve sürümünü UniFFI üzerin
 
 ## Windows üzerinden derleme
 
-1. GitHub’da boş bir depo oluşturun. Proje klasöründe PowerShell açın ve aşağıdaki komutları çalıştırın.
-
-   ```powershell
-   git init -b main
-   git add .
-   git commit -m "AdraSubs Aşama 1"
-   $repo = Read-Host "GitHub deponuzun HTTPS adresi"
-   git remote add origin $repo
-   git push -u origin main
-   ```
-
-2. GitHub’da **Actions** sekmesinden **AdraSubs iOS** çalışmasını açın. Elle başlatmak için **Run workflow** düğmesini kullanın.
-3. Başarılı çalışmanın **Artifacts** bölümünden **AdraSubs-unsigned-ipa** arşivini indirin. ZIP dosyasını açıp **AdraSubs-unsigned.ipa** dosyasını çıkarın.
+1. GitHub’da **Actions** sekmesinden **AdraSubs iOS** çalışmasını açın. Elle başlatmak için **Run workflow** düğmesini kullanın.
+2. Başarılı çalışmanın **Artifacts** bölümünden **AdraSubs-unsigned-ipa** arşivini indirin. ZIP dosyasını açıp **AdraSubs-unsigned.ipa** dosyasını çıkarın.
 
 ## iPhone’a kurulum
 
