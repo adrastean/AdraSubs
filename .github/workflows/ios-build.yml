@@ -98,7 +98,7 @@ jobs:
           frameworks="$RUNNER_TEMP/pgs-frameworks"
           if ! clang -fblocks -F "$frameworks" -c ios/Sources/MKVReader.c -o "$RUNNER_TEMP/mkv.o" 2>"$RUNNER_TEMP/errors" ||
             ! swiftc -F "$frameworks" -import-objc-header ios/Sources/PGS.h \
-              ios/Sources/{MKVSubtitles,MKVPlayback,VideoLibrary,PlayerViewModel,SubtitleDocument,ASSOverrides,SubRip,EmbeddedSubtitles,SubtitleOCR,Language,ASSColor}.swift ios/Tests/EditorChecks.swift \
+              ios/Sources/{TranslationSession,MKVSubtitles,MKVPlayback,VideoLibrary,PlayerViewModel,SubtitleDocument,ASSOverrides,SubRip,EmbeddedSubtitles,SubtitleOCR,Language,ASSColor}.swift ios/Tests/EditorChecks.swift \
               "$RUNNER_TEMP/mkv.o" -framework libavformat -framework libavcodec -framework libavutil \
               -framework libswresample -framework libswscale -framework ffmpegkit -o "$RUNNER_TEMP/editor-checks" 2>"$RUNNER_TEMP/errors"; then
             cat "$RUNNER_TEMP/errors"

@@ -165,5 +165,34 @@ struct EditorChecks {
         precondition(renamed.lines.allSatisfy { $0.style == "Yeni" })
         model.undo()
         precondition(model.document.styleFields("Default")?["fontname"] == "Arial")
+
+        model.loadVideo(url: burned)
+        for _ in 0..<200 where !model.hasVideo { try await Task.sleep(nanoseconds: 10_000_000) }
+        precondition(model.hasVideo)
+        model.commitEdit(model.subtitleTemplate + #"""
+        Dialogue: 0,0:00:00.00,0:00:00.50,Default,,0,0,0,,First{\i1} part
+        Dialogue: 0,0:00:00.50,0:00:01.00,Default,,0,0,0,,{\an8}
+        Dialogue: 0,0:00:01.00,0:00:01.50,Default,,0,0,0,,Second
+        """#)
+        var session = TranslationSession(lines: model.document.lines)
+        precondition(session.start(model) && !session.canGoBack && !model.isPlaying)
+        session.translation = "İlk"
+        precondition(session.advance(model) && session.original == " part" && !model.isPlaying)
+        session.translation = " bölüm"
+        precondition(session.advance(model) && model.isPlaying && model.currentTimeMs == 1000)
+        precondition(session.index == 2 && session.canGoBack)
+        session.translation = "İkinci"
+        session.previous(model)
+        precondition(!model.isPlaying && session.index == 0 && session.translation == "İlk")
+        precondition(session.original == "First" && model.document.lines[2].text == "İkinci")
+        session.translation = "Birinci"
+        precondition(session.advance(model) && session.translation == " bölüm")
+        precondition(session.advance(model) && session.translation == "İkinci" && model.isPlaying)
+        precondition(model.document.lines[0].text == #"Birinci{\i1} bölüm"#)
+        precondition(!session.advance(model) && !model.isPlaying)
+        model.closeVideo()
+        var textOnly = TranslationSession(lines: [model.document.lines[0], model.document.lines[2]])
+        precondition(textOnly.start(model) && textOnly.advance(model) && textOnly.advance(model))
+        precondition(!model.isPlaying && model.currentTimeMs == 1000)
     }
 }

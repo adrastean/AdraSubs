@@ -100,13 +100,14 @@ struct TextTools: View {
 
 struct TranslationEditor: View {
     @ObservedObject var model: PlayerViewModel
-    let lines: [SubtitleLine]
     @Environment(\.dismiss) private var dismiss
-    @State private var index = 0
-    @State private var translation = ""
-    @State private var block = 0
-    @State private var parts: [(String, Bool)] = []
+    @State private var session: TranslationSession
     @FocusState private var focused: Bool
+
+    init(model: PlayerViewModel, lines: [SubtitleLine]) {
+        self.model = model
+        _session = State(initialValue: TranslationSession(lines: lines))
+    }
 
     var body: some View {
         NavigationStack {
@@ -120,17 +121,17 @@ struct TranslationEditor: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        if lines.indices.contains(index), parts.indices.contains(block) {
-                            let line = lines[index]
-                            Text("\(index + 1) / \(lines.count) · \(SubtitleLine.timestamp(line.start))")
+                        if let line = session.line {
+                            Text("\(session.index + 1) / \(session.lines.count) · \(SubtitleLine.timestamp(line.start))")
                                 .font(.caption.monospacedDigit())
-                            Text(parts[block].0).font(.headline)
-                            TextField(ui("Çeviri"), text: $translation, axis: .vertical)
+                            Text(session.original).font(.headline)
+                            TextField(ui("Çeviri"), text: $session.translation, axis: .vertical)
                                 .textFieldStyle(.roundedBorder)
                                 .focused($focused)
                                 .onSubmit { advance() }
                             HStack {
-                                Button(ui("Kopyala")) { translation = parts[block].0 }
+                                Button(ui("Önceki")) { session.previous(model); focused = true }
+                                    .disabled(!session.canGoBack)
                                 Spacer()
                                 Button(model.isPlaying ? ui("Durdur") : ui("Dinle")) {
                                     if model.isPlaying { model.pause() }
@@ -139,7 +140,11 @@ struct TranslationEditor: View {
                                 Spacer()
                                 Button(ui("İleri")) { advance() }.buttonStyle(.borderedProminent)
                             }
-                            Button(ui("Satırı atla")) { open(index + 1) }
+                            HStack {
+                                Button(ui("Kopyala")) { session.translation = session.original }
+                                Spacer()
+                                Button(ui("Satırı atla")) { if !session.skip(model) { dismiss() } }
+                            }.font(.subheadline)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -148,36 +153,15 @@ struct TranslationEditor: View {
             .padding()
             .navigationTitle(ui("Çeviri"))
             .toolbar { Button(ui("Bitti")) { dismiss() } }
-            .onAppear { if parts.isEmpty { open(0) } }
+            .onAppear {
+                guard session.line == nil else { return }
+                if session.start(model) { focused = true } else { dismiss() }
+            }
             .onDisappear { model.pause() }
         }
     }
 
-    private func open(_ start: Int) {
-        if model.isPlaying { model.pause() }
-        for next in start..<lines.count {
-            let segments = ASSOverrides.blocks(lines[next].text)
-            guard let first = segments.firstIndex(where: { !$0.1 }) else { continue }
-            index = next
-            parts = segments
-            block = first
-            translation = ""
-            model.seek(to: lines[next].start)
-            focused = true
-            return
-        }
-        dismiss()
-    }
-
     private func advance() {
-        if !translation.isEmpty { parts[block].0 = translation }
-        if let next = parts.indices.first(where: { $0 > block && !parts[$0].1 }) {
-            block = next
-            translation = ""
-            return
-        }
-        let text = parts.map { $0.1 ? "{" + $0.0 + "}" : $0.0 }.joined()
-        if text != lines[index].text { model.commitTranslation(id: lines[index].id, text: text) }
-        open(index + 1)
+        if session.advance(model) { focused = true } else { dismiss() }
     }
 }
