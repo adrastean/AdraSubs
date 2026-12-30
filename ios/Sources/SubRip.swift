@@ -21,17 +21,22 @@ enum SubRip {
                 index += 1
             }
             guard !body.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-            var value = body.joined(separator: "\\N")
-            for tag in ["b", "i", "u", "s"] {
-                value = value.replacingOccurrences(of: "<\(tag)>", with: "{\\\(tag)1}", options: .caseInsensitive)
-                    .replacingOccurrences(of: "</\(tag)>", with: "{\\\(tag)0}", options: .caseInsensitive)
-            }
+            let value = formatting(body.joined(separator: "\\N"))
             let begin = SubtitleLine.timestamp(start)
             let finish = SubtitleLine.timestamp(max(start / 10 * 10 + 10, (end + 5) / 10 * 10))
             cues.append("Dialogue: 0,\(begin),\(finish),Default,,0,0,0,,\(value)")
         }
         guard !cues.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         return template + cues.joined(separator: "\n") + "\n"
+    }
+
+    static func formatting(_ text: String) -> String {
+        var value = text
+        for tag in ["b", "i", "u", "s"] {
+            value = value.replacingOccurrences(of: "<\(tag)>", with: "{\\\(tag)1}", options: .caseInsensitive)
+                .replacingOccurrences(of: "</\(tag)>", with: "{\\\(tag)0}", options: .caseInsensitive)
+        }
+        return value
     }
 
     private static func milliseconds(_ input: String) -> Int64? {

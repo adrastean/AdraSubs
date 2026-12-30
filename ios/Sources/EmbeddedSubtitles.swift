@@ -11,22 +11,6 @@ enum EmbeddedSubtitles {
         }
     }
 
-    static func parseMKV(_ data: Data) throws -> [Track] {
-        struct Stream: Decodable {
-            let index: Int32
-            let codec_name: String?
-            let tags: [String: String]?
-        }
-        struct Probe: Decodable { let streams: [Stream] }
-        return try JSONDecoder().decode(Probe.self, from: data).streams.enumerated().map { offset, stream in
-            let codec = stream.codec_name ?? "unknown"
-            let language = stream.tags?["language"] ?? "und"
-            let title = stream.tags?["title"] ?? ""
-            let parts = [String(offset + 1), language.uppercased(), title, codec.uppercased()]
-            return Track(id: stream.index, title: parts.filter { !$0.isEmpty }.joined(separator: " · "), codec: codec)
-        }
-    }
-
     static func tracks(_ url: URL) async throws -> [Track] {
         let asset = AVURLAsset(url: url)
         var choices: [Track] = []

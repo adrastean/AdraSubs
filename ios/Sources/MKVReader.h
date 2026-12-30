@@ -14,3 +14,9 @@ bool mkvAudioSeek(MKVReader * _Nonnull reader, int64_t time);
 int mkvAudio(MKVReader * _Nonnull reader, float * _Nonnull stereo, int samples);
 typedef bool (^MKVPacket)(int64_t time, bool key);
 bool mkvPackets(MKVReader * _Nonnull reader, MKVPacket _Nonnull output);
+
+typedef void (^MKVTrack)(int index, const char * _Nonnull codec, const char * _Nonnull language,
+                         const char * _Nonnull title);
+bool mkvTracks(const char * _Nonnull path, MKVTrack _Nonnull output);
+typedef bool (^MKVText)(int64_t start, int64_t duration, const uint8_t * _Nonnull bytes, int size);
+bool mkvText(const char * _Nonnull path, int index, MKVText _Nonnull header, MKVText _Nonnull packet);

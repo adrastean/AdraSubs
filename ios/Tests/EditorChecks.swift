@@ -35,10 +35,19 @@ struct EditorChecks {
         precondition(frames.times.count == 50 && frames.keys.contains(10))
         let waveform = try await MKVStream.waveform(mkv, start: 1000, length: 100)
         precondition(waveform.count == 1600 && waveform.contains { abs($0) > 0.05 })
-        let probe = #"{"streams":[{"index":2,"codec_name":"hdmv_pgs_subtitle"},{"index":5,"codec_name":"ass","tags":{"language":"tur","title":"Türkçe"}},{"index":7,"codec_name":"subrip"}]}"#
-        let tracks = try EmbeddedSubtitles.parseMKV(Data(probe.utf8))
-        precondition(tracks.map(\.id) == [2, 5, 7] && tracks[0].bitmap && !tracks[1].bitmap)
-        precondition(tracks[1].title.contains("Türkçe") && tracks[2].codec == "subrip")
+        let mixed = URL(fileURLWithPath: "ios/Tests/subtitles.mkv")
+        let tracks = try await MKVSubtitles.tracks(mixed)
+        precondition(tracks.map(\.id) == [2, 3] && tracks.map(\.codec) == ["ass", "subrip"])
+        precondition(tracks[0].title.contains("TUR") && tracks[1].title.contains("Türkçe SRT"))
+        for track in tracks {
+            let script = try await MKVSubtitles.extract(mixed, track: track, template: "[Events]\n")
+            let document = SubtitleDocument(script)
+            precondition(document.lines.map(\.text) == ["İlk ışık", "İkinci\\Nsatır"])
+            precondition(document.lines.map(\.start) == [200, 1500] && document.lines.map(\.end) == [1200, 2500])
+            if track.codec == "ass" { precondition(document.styleFields("Default")?["fontname"] == "Arial") }
+        }
+        let pgsTracks = try await MKVSubtitles.tracks(URL(fileURLWithPath: "ios/Tests/pgs.mkv"))
+        precondition(pgsTracks.count == 2 && pgsTracks.allSatisfy { $0.pgs })
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let folder = root.appendingPathComponent(UUID().uuidString)

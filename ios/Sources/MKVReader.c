@@ -35,16 +35,20 @@ void mkvClose(MKVReader *r) {
     free(r);
 }
 
+static bool openMatroska(const char *path, AVFormatContext **file) {
+    AVDictionary *opts = NULL;
+    av_dict_set(&opts, "protocol_whitelist", "file", 0);
+    const AVInputFormat *mkv = av_find_input_format("matroska");
+    int result = mkv ? avformat_open_input(file, path, mkv, &opts) : -1;
+    av_dict_free(&opts);
+    return result >= 0 && avformat_find_stream_info(*file, NULL) >= 0;
+}
+
 MKVReader *mkvOpen(const char *path, bool audio) {
     MKVReader *r = calloc(1, sizeof(*r));
     if (!r) return NULL;
     r->current = r->upcoming = -1;
-    AVDictionary *opts = NULL;
-    av_dict_set(&opts, "protocol_whitelist", "file", 0);
-    const AVInputFormat *mkv = av_find_input_format("matroska");
-    int result = mkv ? avformat_open_input(&r->file, path, mkv, &opts) : -1;
-    av_dict_free(&opts);
-    if (result < 0 || avformat_find_stream_info(r->file, NULL) < 0) goto fail;
+    if (!openMatroska(path, &r->file)) goto fail;
     const AVCodec *decoder = NULL;
     int index = av_find_best_stream(r->file, audio ? AVMEDIA_TYPE_AUDIO : AVMEDIA_TYPE_VIDEO,
                                     -1, -1, &decoder, 0);
@@ -212,4 +216,48 @@ bool mkvPackets(MKVReader *r, MKVPacket output) {
         if (!ok) return false;
     }
     return status == AVERROR_EOF;
+}
+
+bool mkvTracks(const char *path, MKVTrack output) {
+    AVFormatContext *file = NULL;
+    bool ok = openMatroska(path, &file);
+    if (ok) {
+        for (unsigned i = 0; i < file->nb_streams; i++) {
+            AVStream *stream = file->streams[i];
+            if (stream->codecpar->codec_type != AVMEDIA_TYPE_SUBTITLE) continue;
+            const AVDictionaryEntry *language = av_dict_get(stream->metadata, "language", NULL, 0);
+            const AVDictionaryEntry *title = av_dict_get(stream->metadata, "title", NULL, 0);
+            output(i, avcodec_get_name(stream->codecpar->codec_id),
+                   language ? language->value : "und", title ? title->value : "");
+        }
+    }
+    avformat_close_input(&file);
+    return ok;
+}
+
+bool mkvText(const char *path, int index, MKVText header, MKVText output) {
+    AVFormatContext *file = NULL;
+    AVPacket *packet = av_packet_alloc();
+    bool ok = false;
+    if (!packet || !openMatroska(path, &file) || index < 0 || (unsigned)index >= file->nb_streams)
+        goto cleanup;
+    AVStream *stream = file->streams[index];
+    AVCodecParameters *params = stream->codecpar;
+    if (params->codec_type != AVMEDIA_TYPE_SUBTITLE) goto cleanup;
+    if (params->extradata_size > 0 && !header(0, 0, params->extradata, params->extradata_size)) goto cleanup;
+    int64_t origin = file->start_time == AV_NOPTS_VALUE ? 0 : file->start_time / 1000;
+    int status;
+    while ((status = av_read_frame(file, packet)) >= 0) {
+        if (packet->stream_index == index && packet->pts != AV_NOPTS_VALUE && packet->size > 0) {
+            int64_t start = av_rescale_q(packet->pts, stream->time_base, ms) - origin;
+            int64_t duration = av_rescale_q(packet->duration, stream->time_base, ms);
+            if (!output(start, duration, packet->data, packet->size)) goto cleanup;
+        }
+        av_packet_unref(packet);
+    }
+    ok = status == AVERROR_EOF;
+cleanup:
+    av_packet_free(&packet);
+    avformat_close_input(&file);
+    return ok;
 }

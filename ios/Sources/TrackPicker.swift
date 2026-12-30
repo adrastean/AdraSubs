@@ -151,7 +151,7 @@ struct TrackPicker: View {
                     if let selected {
                         let script: String
                         if let source = model.mkvSource, selected.codec != nil {
-                            script = try await MKVConverter.extract(source, track: selected)
+                            script = try await MKVSubtitles.extract(source, track: selected, template: model.subtitleTemplate)
                         } else {
                             script = try await EmbeddedSubtitles.extract(url, id: selected.id, template: model.subtitleTemplate)
                         }
@@ -159,7 +159,7 @@ struct TrackPicker: View {
                         open(script)
                     } else {
                         if let source = model.mkvSource {
-                            choices = try await MKVConverter.tracks(source)
+                            choices = try await MKVSubtitles.tracks(source)
                             message = choices.contains(where: { $0.bitmap && !$0.pgs })
                                 ? ui("Görüntü tabanlı parçalar metin olarak çıkarılamıyor.", "Bitmap tracks cannot be extracted as text.")
                                 : ""
@@ -171,7 +171,10 @@ struct TrackPicker: View {
                     }
                 } catch {
                     if !Task.isCancelled {
-                        message = ui("Altyazı parçası okunamadı.")
+                        let reason = (error as? CocoaError)?.code == .fileReadUnsupportedScheme
+                            ? ui("Desteklenmeyen altyazı biçimi.", "Unsupported subtitle format.")
+                            : ui("Altyazı parçası okunamadı.")
+                        message = [selected?.title, reason].compactMap { $0 }.joined(separator: "\n")
                     }
                 }
             }
