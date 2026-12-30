@@ -3,7 +3,7 @@ import SwiftUI
 struct LineTiming: View {
     let title: String
     @Binding var time: Int64
-    let playhead: Int64
+    let playhead: () -> Int64
     let seek: (Int64) -> Void
     @State private var entering = false
     @State private var input = ""
@@ -33,7 +33,7 @@ struct LineTiming: View {
             .accessibilityLabel(ui("\(title) saniyesini gir", "Enter \(title) in seconds"))
             .accessibilityValue(SubtitleLine.timestamp(time))
             nudge(1)
-            Button(ui("Şimdi")) { time = playhead }
+            Button(ui("Şimdi")) { time = playhead() }
                 .frame(minWidth: 46, minHeight: 44)
                 .accessibilityLabel(ui("\(title) zamanını oynatma konumuna ayarla", "Set \(title) to playhead"))
         }

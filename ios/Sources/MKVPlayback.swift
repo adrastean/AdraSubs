@@ -15,12 +15,16 @@ final class MKVStream: @unchecked Sendable {
     var duration: Int64 { mkvDuration(reader) }
     var aspect: CGFloat { CGFloat(mkvAspect(reader)) }
 
-    func frame(at time: Int64, direction: Int = 0) throws -> (time: Int64, image: CGImage?) {
+    var nextTime: Int64 { mkvNextTime(reader) }
+
+    func frame(at time: Int64, direction: Int = 0, maxWidth: Int = 1920) throws -> (time: Int64, image: CGImage?) {
         var image: CGImage?
-        let pts = mkvFrame(reader, time, Int32(direction)) { bytes, width, height in
+        let pts = mkvFrame(reader, time, Int32(direction), Int32(maxWidth)) { bytes, width, height in
             let w = Int(width), h = Int(height)
-            let data = Data(bytes: bytes, count: w * h * 4)
-            guard let provider = CGDataProvider(data: data as CFData) else { return }
+            guard let provider = CGDataProvider(dataInfo: nil, data: bytes, size: w * h * 4,
+                                                releaseData: { _, data, _ in
+                free(UnsafeMutableRawPointer(mutating: data))
+            }) else { free(bytes); return }
             let flags = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
             image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
                             bytesPerRow: 4 * w, space: CGColorSpaceCreateDeviceRGB(),
@@ -91,7 +95,10 @@ final class MKVPlayback {
     private let audioQueue = DispatchQueue(label: "AdraSubs.audio", qos: .userInitiated)
     private var videoBusy = false
     private var lastImage: CGImage?
-    private var pending: (time: Int64, step: Int, completion: (Int64, CGImage?) -> Void)?
+    private var pending: (time: Int64, step: Int, width: Int, completion: (Int64, CGImage?) -> Void)?
+    private var displayedTime: Int64 = 0
+    private var nextTime: Int64 = 0
+    private var displayedWidth = 0
     private var generation = 0
     private var queued: Int64 = 0
     private var filling = false
@@ -121,21 +128,30 @@ final class MKVPlayback {
         }
     }
 
-    func show(_ time: Int64, step: Int = 0, completion: @escaping (Int64, CGImage?) -> Void) {
-        pending = (time, step, completion)
+    func show(_ time: Int64, step: Int = 0, width: Int = 1920, completion: @escaping (Int64, CGImage?) -> Void) {
+        pending = (time, step, width, completion)
         decodeNext()
     }
 
     private func decodeNext() {
         guard !videoBusy, let target = pending else { return }
         pending = nil
+        if target.step == 0, target.width == displayedWidth,
+           target.time >= displayedTime, target.time < nextTime {
+            target.completion(displayedTime, lastImage)
+            return
+        }
         videoBusy = true
         videoQueue.async { [weak self, video] in
-            let frame = try? video.frame(at: target.time, direction: target.step)
+            let frame = try? video.frame(at: target.time, direction: target.step, maxWidth: target.width)
+            let next = video.nextTime
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.videoBusy = false
                 if let frame {
+                    self.displayedTime = frame.time
+                    self.displayedWidth = target.width
+                    self.nextTime = next
                     if let image = frame.image { self.lastImage = image }
                     target.completion(frame.time, self.lastImage)
                 } else {
@@ -170,25 +186,30 @@ final class MKVPlayback {
         filling = true
         let id = generation
         let seek = queued == 0 ? origin : nil
+        let format = self.format
         audioQueue.async { [weak self] in
-            var data: [Float] = []
+            var buffer: AVAudioPCMBuffer?
             do {
                 if let seek { try audio.seekAudio(seek) }
-                data = audio.samples(12000)
+                let samples = audio.samples(12000)
+                let count = samples.count / 2
+                if count > 0, let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)),
+                   let channels = pcm.floatChannelData {
+                    pcm.frameLength = AVAudioFrameCount(count)
+                    for i in 0..<count {
+                        channels[0][i] = samples[2 * i]
+                        channels[1][i] = samples[2 * i + 1]
+                    }
+                    buffer = pcm
+                }
             } catch {}
-            let chunk = data
+            let chunk = buffer
             DispatchQueue.main.async {
                 guard let self, self.generation == id else { return }
                 self.filling = false
-                let count = chunk.count / 2
+                let count = Int(chunk?.frameLength ?? 0)
                 self.ended = count < 12000
-                if count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: self.format, frameCapacity: AVAudioFrameCount(count)),
-                   let channels = buffer.floatChannelData {
-                    buffer.frameLength = AVAudioFrameCount(count)
-                    for i in 0..<count {
-                        channels[0][i] = chunk[2 * i]
-                        channels[1][i] = chunk[2 * i + 1]
-                    }
+                if let buffer = chunk {
                     self.node.scheduleBuffer(buffer)
                     self.queued += Int64(count)
                     if !self.engine.isRunning {

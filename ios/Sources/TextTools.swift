@@ -110,37 +110,51 @@ struct TranslationEditor: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                if lines.indices.contains(index), parts.indices.contains(block) {
-                    let line = lines[index]
-                    Text("\(index + 1) / \(lines.count) · \(SubtitleLine.timestamp(line.start))")
-                        .font(.caption.monospacedDigit())
-                    Text(line.text).foregroundStyle(.secondary)
-                    Text(ASSOverrides.blocks(line.text)[block].0).font(.headline)
-                    TextField(ui("Çeviri"), text: $translation, axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($focused)
-                        .onSubmit { advance() }
-                    HStack {
-                        Button(ui("Kopyala")) { translation = ASSOverrides.blocks(line.text)[block].0 }
-                        Spacer()
-                        Button(ui("Dinle")) { model.playSelection(from: line.start, to: line.end) }
-                        Spacer()
-                        Button(ui("İleri")) { advance() }.buttonStyle(.borderedProminent)
-                    }
-                    Button(ui("Satırı atla")) { open(index + 1) }
+            VStack(alignment: .leading, spacing: 12) {
+                if model.hasVideo {
+                    VideoSurface(images: model.images, player: model.player)
+                        .aspectRatio(model.aspectRatio, contentMode: .fit)
+                        .frame(maxHeight: 164)
+                        .background(.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
-                Spacer()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if lines.indices.contains(index), parts.indices.contains(block) {
+                            let line = lines[index]
+                            Text("\(index + 1) / \(lines.count) · \(SubtitleLine.timestamp(line.start))")
+                                .font(.caption.monospacedDigit())
+                            Text(parts[block].0).font(.headline)
+                            TextField(ui("Çeviri"), text: $translation, axis: .vertical)
+                                .textFieldStyle(.roundedBorder)
+                                .focused($focused)
+                                .onSubmit { advance() }
+                            HStack {
+                                Button(ui("Kopyala")) { translation = parts[block].0 }
+                                Spacer()
+                                Button(model.isPlaying ? ui("Durdur") : ui("Dinle")) {
+                                    if model.isPlaying { model.pause() }
+                                    else { model.playSelection(from: line.start, to: line.end) }
+                                }
+                                Spacer()
+                                Button(ui("İleri")) { advance() }.buttonStyle(.borderedProminent)
+                            }
+                            Button(ui("Satırı atla")) { open(index + 1) }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollDismissesKeyboard(.interactively)
             }
             .padding()
             .navigationTitle(ui("Çeviri"))
             .toolbar { Button(ui("Bitti")) { dismiss() } }
-            .onAppear { open(0) }
+            .onAppear { if parts.isEmpty { open(0) } }
             .onDisappear { model.pause() }
         }
     }
 
     private func open(_ start: Int) {
+        if model.isPlaying { model.pause() }
         for next in start..<lines.count {
             let segments = ASSOverrides.blocks(lines[next].text)
             guard let first = segments.firstIndex(where: { !$0.1 }) else { continue }
@@ -163,11 +177,7 @@ struct TranslationEditor: View {
             return
         }
         let text = parts.map { $0.1 ? "{" + $0.0 + "}" : $0.0 }.joined()
-        model.commitEdit(model.document.editing([lines[index].id]) { line in
-            var changed = line
-            changed.text = text
-            return [changed]
-        })
+        if text != lines[index].text { model.commitTranslation(id: lines[index].id, text: text) }
         open(index + 1)
     }
 }

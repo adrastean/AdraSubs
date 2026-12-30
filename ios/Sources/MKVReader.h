@@ -7,9 +7,10 @@ void mkvClose(MKVReader * _Nonnull reader);
 int64_t mkvDuration(MKVReader * _Nonnull reader);
 double mkvAspect(MKVReader * _Nonnull reader);
 
-// Direction is -1, 0 or 1. A null output means the displayed frame has not changed.
-typedef void (^MKVImage)(const uint8_t * _Nonnull bgra, int width, int height);
-int64_t mkvFrame(MKVReader * _Nonnull reader, int64_t time, int direction, MKVImage _Nonnull output);
+// The receiver owns the BGRA allocation and releases it after the image is displayed.
+typedef void (^MKVImage)(uint8_t * _Nonnull bgra, int width, int height);
+int64_t mkvFrame(MKVReader * _Nonnull reader, int64_t time, int direction, int maxWidth, MKVImage _Nonnull output);
+int64_t mkvNextTime(MKVReader * _Nonnull reader);
 bool mkvAudioSeek(MKVReader * _Nonnull reader, int64_t time);
 int mkvAudio(MKVReader * _Nonnull reader, float * _Nonnull stereo, int samples);
 typedef bool (^MKVPacket)(int64_t time, bool key);

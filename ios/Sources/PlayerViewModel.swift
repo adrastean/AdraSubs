@@ -3,9 +3,22 @@ import QuartzCore
 import SwiftUI
 
 @MainActor
+final class PlaybackClock: ObservableObject {
+    @Published var time: Int64 = 0
+}
+
+@MainActor
+final class PreviewImages: ObservableObject {
+    @Published var video: CGImage?
+    @Published var subtitles: CGImage?
+}
+
+@MainActor
 final class PlayerViewModel: ObservableObject {
     let player = AVPlayer()
-    @Published private(set) var document = SubtitleDocument(LibAssRenderer.sampleASS)
+    @Published private(set) var document = SubtitleDocument(LibAssRenderer.sampleASS) {
+        didSet { refreshHighlights() }
+    }
     private var editSession = UUID()
     @Published private(set) var draft: SubtitleLine? {
         didSet {
@@ -232,9 +245,18 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func commitEdit(_ script: String, keepingDraft: Bool = false) {
+        commitEdit(SubtitleDocument(script), keepingDraft: keepingDraft)
+    }
+
+    func commitTranslation(id: Int, text: String) {
+        guard let updated = document.replacingText(id: id, with: text) else { return }
+        commitEdit(updated, keepingDraft: false)
+    }
+
+    private func commitEdit(_ updated: SubtitleDocument, keepingDraft: Bool) {
         let previous = document
-        guard install(SubtitleDocument(script)) else { return }
-        if previous.script != script {
+        guard install(updated) else { return }
+        if previous.script != updated.script {
             undoStack.append(previous)
             if undoStack.count > 30 { undoStack.removeFirst() }
             redoStack.removeAll()
@@ -262,8 +284,34 @@ final class PlayerViewModel: ObservableObject {
     @Published private(set) var hasVideo = false
     @Published private(set) var aspectRatio: CGFloat = 16 / 9
     @Published private(set) var durationMs: Int64 = 15_000
-    @Published private(set) var currentTimeMs: Int64 = 0
-    @Published private(set) var subtitleImage: CGImage?
+    let clock = PlaybackClock()
+    let images = PreviewImages()
+    private var highlightRange: Range<Int64> = 0..<0
+    @Published private(set) var activeLines: Set<Int> = []
+    private(set) var currentTimeMs: Int64 {
+        get { clock.time }
+        set {
+            guard newValue != clock.time else { return }
+            clock.time = newValue
+            if !highlightRange.contains(newValue) { refreshHighlights() }
+        }
+    }
+    private func refreshHighlights() {
+        let time = currentTimeMs
+        var start: Int64 = 0, end = Int64.max
+        var ids = Set<Int>()
+        for line in document.lines {
+            if line.start <= time && time < line.end { ids.insert(line.id) }
+            if line.start > time { end = min(end, line.start) } else { start = max(start, line.start) }
+            if line.end > time { end = min(end, line.end) } else { start = max(start, line.end) }
+        }
+        highlightRange = start..<end
+        if ids != activeLines { activeLines = ids }
+    }
+    private(set) var subtitleImage: CGImage? {
+        get { images.subtitles }
+        set { images.subtitles = newValue }
+    }
     @Published var statusMessage = ui("Örnek altyazı")
 
     private let renderer = LibAssRenderer(frameWidth: 1280, frameHeight: 720)
@@ -272,7 +320,11 @@ final class PlayerViewModel: ObservableObject {
     @Published private(set) var videoURL: URL?
     private(set) var mkvSource: URL?
     private var mkv: MKVPlayback?
-    @Published private(set) var mkvImage: CGImage?
+    private(set) var mkvImage: CGImage? {
+        get { images.video }
+        set { images.video = newValue }
+    }
+    private var previewWidth = 1920
     private var mkvFrameTime: Int64 = 0
     private var frameRequest = 0
     private var queuedSteps: [Int] = []
@@ -336,6 +388,7 @@ final class PlayerViewModel: ObservableObject {
     private var pendingSeek: Int64?
 
     init() {
+        refreshHighlights()
         offerRecovery = FileManager.default.fileExists(atPath: recoveryURL.path)
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(value: 1, timescale: 60), queue: .main
@@ -367,6 +420,7 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func updateFrameSize(width: Int, height: Int) {
+        previewWidth = max(640, min(1920, width))
         renderer?.updateFrameSize(width: width, height: height)
         render()
     }
@@ -402,6 +456,7 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func pause() {
+        let wasPlaying = isPlaying
         playbackEnd = nil
         looping = false
         player.pause()
@@ -411,7 +466,10 @@ final class PlayerViewModel: ObservableObject {
         #endif
         timer?.invalidate()
         timer = nil
-        isPlaying = false
+        if wasPlaying {
+            isPlaying = false
+            if mkv != nil { showMKV(at: currentTimeMs) }
+        }
     }
 
     func jumpSubtitle(forward: Bool) {
@@ -445,8 +503,9 @@ final class PlayerViewModel: ObservableObject {
 
     private func showMKV(at time: Int64) {
         let request = frameRequest
-        mkv?.show(time) { [weak self] pts, image in
+        mkv?.show(time, width: isPlaying ? previewWidth : 1920) { [weak self] pts, image in
             guard let self, self.frameRequest == request else { return }
+            guard pts != self.mkvFrameTime || image !== self.mkvImage else { return }
             self.mkvFrameTime = pts
             if let image, image !== self.mkvImage { self.mkvImage = image }
             self.render()

@@ -152,10 +152,11 @@ struct AudioTimeline: View {
                             context.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: height)), with: .color(.orange))
                         }
                     }
-                    let cursor = position(model.currentTimeMs, width)
-                    context.fill(Path(CGRect(x: cursor, y: 0, width: 1, height: height)), with: .color(.white))
                 }
                 .background(Color.black)
+                .overlay(alignment: .leading) {
+                    AudioCursor(clock: model.clock, start: start, length: length, width: width)
+                }
                 .overlay {
                     if error { Text(ui("Ses okunamadı")).font(.caption).foregroundStyle(.white) }
                     else if audio == nil { ProgressView().tint(.white) }
@@ -211,5 +212,19 @@ struct AudioTimeline: View {
 
     private func position(_ time: Int64, _ width: CGFloat) -> CGFloat {
         CGFloat(time - start) * width / CGFloat(length)
+    }
+}
+
+private struct AudioCursor: View {
+    @ObservedObject var clock: PlaybackClock
+    let start: Int64
+    let length: Int64
+    let width: CGFloat
+
+    var body: some View {
+        let x = CGFloat(clock.time - start) * width / CGFloat(length)
+        if x >= 0 && x <= width {
+            Rectangle().fill(.white).frame(width: 1).offset(x: x).allowsHitTesting(false)
+        }
     }
 }

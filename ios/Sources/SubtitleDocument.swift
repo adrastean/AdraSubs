@@ -42,6 +42,7 @@ struct SubtitleLine: Identifiable, Equatable {
 
 struct SubtitleDocument {
     private var source: [String]
+    private(set) var script: String
     private let newline: String
     private var columns = ["layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"]
     private var insertion: Int?
@@ -52,6 +53,7 @@ struct SubtitleDocument {
     private var styleRows: [String: Int] = [:]
 
     init(_ script: String) {
+        self.script = script
         newline = script.contains("\r\n") ? "\r\n" : "\n"
         source = script.components(separatedBy: newline)
         var section = ""
@@ -104,7 +106,14 @@ struct SubtitleDocument {
         }
     }
 
-    var script: String { source.joined(separator: newline) }
+    func replacingText(id: Int, with text: String) -> SubtitleDocument? {
+        guard let index = lines.firstIndex(where: { $0.id == id }) else { return nil }
+        var updated = self
+        updated.lines[index].text = text.replacingOccurrences(of: "\n", with: "\\N")
+        updated.source[id] = render(updated.lines[index])
+        updated.script = updated.source.joined(separator: newline)
+        return updated
+    }
 
     static func fromText(_ input: String, template: String) throws -> String {
         let rows = input.split(whereSeparator: \.isNewline).map {

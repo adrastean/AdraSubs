@@ -141,7 +141,8 @@ struct SubtitleEditor: View {
                         ScrollViewReader { proxy in
                             ScrollView {
                                 LazyVStack(spacing: 0) {
-                                    ForEach(Array(model.document.lines.enumerated()), id: \.element.id) { index, line in
+                                    ForEach(model.document.lines.indices, id: \.self) { index in
+                                        let line = model.document.lines[index]
                                         row(line, number: index + 1).id(line.id)
                                         Divider()
                                     }
@@ -232,7 +233,7 @@ struct SubtitleEditor: View {
     }
 
     private func row(_ line: SubtitleLine, number: Int) -> some View {
-        let active = line.start <= model.currentTimeMs && model.currentTimeMs < line.end
+        let active = model.activeLines.contains(line.id)
         return Button {
             if selecting {
                 if selected.contains(line.id) { selected.remove(line.id) }
@@ -280,7 +281,6 @@ struct SubtitleEditor: View {
     private func editor(_ line: Binding<SubtitleLine>) -> some View {
         let item = line.wrappedValue
         let existing = model.document.lines.firstIndex { $0.id == item.id }
-        let position = model.playhead
         return VStack(spacing: 8) {
             HStack {
                 Text(existing.map { ui("Satır \($0 + 1)", "Line \($0 + 1)") } ?? ui("Yeni satır")).font(.headline)
@@ -311,13 +311,14 @@ struct SubtitleEditor: View {
                             model.commitEdit(updated.commenting([item.id]))
                         }.disabled(!item.isValid)
                         Button(ui("Oynatma konumunda böl")) {
+                            let position = model.playhead
+                            guard position > item.start && position < item.end else { return }
                             var first = item
                             var second = item
                             first.end = position
                             second.start = position
                             model.apply([first, second])
                         }
-                        .disabled(position <= item.start || position >= item.end)
                         if let next = nextLine {
                             Button(ui("Sonrakiyle birleştir")) {
                                 var merged = item
@@ -366,9 +367,9 @@ struct SubtitleEditor: View {
                 }
             }
             VStack(spacing: 4) {
-                LineTiming(title: ui("Başlangıç"), time: line.start, playhead: model.playhead, seek: model.seek)
+                LineTiming(title: ui("Başlangıç"), time: line.start, playhead: { model.playhead }, seek: model.seek)
                 Divider()
-                LineTiming(title: ui("Bitiş"), time: line.end, playhead: model.playhead, seek: model.seek)
+                LineTiming(title: ui("Bitiş"), time: line.end, playhead: { model.playhead }, seek: model.seek)
             }
             .padding(8)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))

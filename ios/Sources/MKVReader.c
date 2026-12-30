@@ -17,6 +17,7 @@ struct MKVReader {
     int64_t origin, current, upcoming, cursor, audioStart;
     float *pcm;
     int capacity, count;
+    int outputWidth;
     bool eof;
 };
 
@@ -129,7 +130,11 @@ static bool nextFrame(MKVReader *r) {
     return false;
 }
 
-int64_t mkvFrame(MKVReader *r, int64_t time, int direction, MKVImage output) {
+int64_t mkvNextTime(MKVReader *r) {
+    return r->upcoming >= 0 ? r->upcoming : INT64_MAX;
+}
+
+int64_t mkvFrame(MKVReader *r, int64_t time, int direction, int maxWidth, MKVImage output) {
     int64_t old = r->current;
     if (direction < 0) time = time > 0 ? time - 1 : 0;
     if (time < r->current || time > r->current + 1000 || direction < 0) {
@@ -145,14 +150,16 @@ int64_t mkvFrame(MKVReader *r, int64_t time, int direction, MKVImage output) {
         changed = true;
         if (direction > 0 && r->current > time) break;
     }
-    if (!changed && old >= 0) return old;
+    if (!changed && old < 0) return -1;
     AVFrame *f = r->frame;
     if (r->current < 0 || f->width <= 0 || f->height <= 0 || f->width > 8192 || f->height > 8192) return -1;
     int width = f->width, height = f->height;
-    if (width > 1920) {
-        height = height * 1920 / width;
-        width = 1920;
+    if (maxWidth <= 0 || maxWidth > 1920) maxWidth = 1920;
+    if (width > maxWidth) {
+        height = (height * maxWidth + width / 2) / width;
+        width = maxWidth;
     }
+    if (!changed && width == r->outputWidth) return old;
     r->scale = sws_getCachedContext(r->scale, f->width, f->height, f->format, width, height,
                                     AV_PIX_FMT_BGRA, SWS_BILINEAR, NULL, NULL, NULL);
     uint8_t *pixels = malloc((size_t)width * height * 4 + 64);
@@ -160,9 +167,10 @@ int64_t mkvFrame(MKVReader *r, int64_t time, int direction, MKVImage output) {
     int stride[] = {width * 4, 0, 0, 0};
     uint8_t *planes[] = {pixels, NULL, NULL, NULL};
     int converted = sws_scale(r->scale, (const uint8_t * const *)f->data, f->linesize, 0, f->height, planes, stride);
-    if (converted == height) output(pixels, width, height);
-    free(pixels);
-    return converted == height ? r->current : -1;
+    if (converted != height) { free(pixels); return -1; }
+    r->outputWidth = width;
+    output(pixels, width, height);
+    return r->current;
 }
 
 bool mkvAudioSeek(MKVReader *r, int64_t time) {

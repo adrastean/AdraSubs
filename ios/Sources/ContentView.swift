@@ -263,10 +263,7 @@ struct ContentView: View {
                         Button(ui("Bitti")) { visual = false }.bold()
                     }
                     preview
-                    Slider(value: Binding(
-                        get: { Double(model.currentTimeMs) },
-                        set: { model.seek(to: Int64($0.rounded())) }
-                    ), in: Double(draft.wrappedValue.start)...Double(max(draft.wrappedValue.start + 1, draft.wrappedValue.end)))
+                    VisualTimeSlider(model: model, clock: model.clock, line: draft.wrappedValue)
                     VisualToolBar(tool: $tool)
                 } else {
                     if let line = model.draft {
@@ -327,18 +324,8 @@ struct ContentView: View {
                 height: (width / model.aspectRatio * displayScale).rounded() / displayScale
             )
             ZStack {
-                if let image = model.mkvImage {
-                    Image(decorative: image, scale: 1).resizable()
-                } else if model.hasVideo {
-                    VideoPlayerContainer(player: model.player)
-                } else {
-                    testCanvas
-                }
-                if let image = model.subtitleImage {
-                    Image(decorative: image, scale: 1.0)
-                        .resizable()
-                        .allowsHitTesting(false)
-                }
+                if !model.hasVideo { testCanvas }
+                VideoSurface(images: model.images, player: model.hasVideo ? model.player : nil)
                 if visual, let line = model.draftBinding {
                     VisualEditor(model: model, line: line, tool: $tool, size: size)
                 }
@@ -429,49 +416,9 @@ struct ContentView: View {
         }
     }
 
-    @State private var jump = false
-    @State private var destination = ""
-
     private var controls: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Button(action: model.togglePlayback) {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(model.isPlaying ? ui("Duraklat") : ui("Oynat"))
-                Slider(value: Binding(
-                    get: { Double(model.currentTimeMs) },
-                    set: { model.seek(to: Int64($0.rounded())) }
-                ), in: 0...Double(max(1, model.durationMs)))
-                .accessibilityLabel(ui("Zaman çizelgesi"))
-                .accessibilityValue(timecode(model.currentTimeMs))
-                Menu {
-                    Button(ui("Zamana git", "Jump to time")) { destination = ""; jump = true }
-                    Button(ui("Önceki altyazı", "Previous subtitle")) { model.jumpSubtitle(forward: false) }
-                    Button(ui("Sonraki altyazı", "Next subtitle")) { model.jumpSubtitle(forward: true) }
-                    if model.hasVideo {
-                        Button(ui("Kareyi paylaş", "Share frame")) {
-                            model.pause()
-                            showFrame = true
-                        }
-                    }
-                } label: {
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text(SubtitleLine.timestamp(model.currentTimeMs)).bold()
-                        Text(SubtitleLine.timestamp(model.durationMs)).foregroundStyle(.secondary)
-                    }.font(.caption.monospacedDigit()).frame(minHeight: 44)
-                }
-                .alert(ui("Zamana git", "Jump to time"), isPresented: $jump) {
-                    TextField("90.50 / 0:01:30.50", text: $destination)
-                    Button(ui("Git", "Go")) {
-                        if let time = SubtitleLine.enteredSeconds(destination) ?? SubtitleLine.milliseconds(destination),
-                           time <= model.durationMs { model.seek(to: time) }
-                        else { model.editError = ui("Geçersiz zaman", "Invalid time") }
-                    }
-                    Button(ui("İptal"), role: .cancel) {}
-                }
-            }
+            PlaybackBar(model: model, clock: model.clock, showFrame: $showFrame)
             if model.draft == nil && !fullscreen {
                 HStack(spacing: 10) {
                     Button { videoSource = true } label: {
@@ -512,12 +459,102 @@ struct ContentView: View {
         showImporter = true
     }
 
+}
+
+@MainActor
+private struct PlaybackBar: View {
+    @ObservedObject var model: PlayerViewModel
+    @ObservedObject var clock: PlaybackClock
+    @Binding var showFrame: Bool
+    @State private var resumeAfterDrag = false
+    @State private var jump = false
+    @State private var destination = ""
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: model.togglePlayback) {
+                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(model.isPlaying ? ui("Duraklat") : ui("Oynat"))
+            Slider(value: Binding(
+                get: { Double(clock.time) },
+                set: { model.seek(to: Int64($0.rounded())) }
+            ), in: 0...Double(max(1, model.durationMs)), onEditingChanged: { editing in
+                if editing {
+                    resumeAfterDrag = model.isPlaying
+                    if resumeAfterDrag { model.pause() }
+                } else if resumeAfterDrag {
+                    resumeAfterDrag = false
+                    model.togglePlayback()
+                }
+            })
+            .accessibilityLabel(ui("Zaman çizelgesi"))
+            .accessibilityValue(timecode(clock.time))
+            Menu {
+                Button(ui("Zamana git", "Jump to time")) { destination = ""; jump = true }
+                Button(ui("Önceki altyazı", "Previous subtitle")) { model.jumpSubtitle(forward: false) }
+                Button(ui("Sonraki altyazı", "Next subtitle")) { model.jumpSubtitle(forward: true) }
+                if model.hasVideo {
+                    Button(ui("Kareyi paylaş", "Share frame")) {
+                        model.pause()
+                        showFrame = true
+                    }
+                }
+            } label: {
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(SubtitleLine.timestamp(clock.time)).bold()
+                    Text(SubtitleLine.timestamp(model.durationMs)).foregroundStyle(.secondary)
+                }.font(.caption.monospacedDigit()).frame(minHeight: 44)
+            }
+            .alert(ui("Zamana git", "Jump to time"), isPresented: $jump) {
+                TextField("90.50 / 0:01:30.50", text: $destination)
+                Button(ui("Git", "Go")) {
+                    if let time = SubtitleLine.enteredSeconds(destination) ?? SubtitleLine.milliseconds(destination),
+                       time <= model.durationMs { model.seek(to: time) }
+                    else { model.editError = ui("Geçersiz zaman", "Invalid time") }
+                }
+                Button(ui("İptal"), role: .cancel) {}
+            }
+        }
+    }
+
     private func timecode(_ milliseconds: Int64) -> String {
         let seconds = Int(milliseconds / 1000)
         return String(
             format: "%02d:%02d:%02d.%03d",
             seconds / 3600, seconds / 60 % 60, seconds % 60, Int(milliseconds % 1000)
         )
+    }
+}
+
+@MainActor
+private struct VisualTimeSlider: View {
+    let model: PlayerViewModel
+    @ObservedObject var clock: PlaybackClock
+    let line: SubtitleLine
+
+    var body: some View {
+        Slider(value: Binding(get: { Double(clock.time) }, set: { model.seek(to: Int64($0.rounded())) }),
+               in: Double(line.start)...Double(max(line.start + 1, line.end)))
+    }
+}
+
+struct VideoSurface: View {
+    @ObservedObject var images: PreviewImages
+    let player: AVPlayer?
+
+    var body: some View {
+        ZStack {
+            if let image = images.video {
+                Image(decorative: image, scale: 1).resizable()
+            } else if let player {
+                VideoPlayerContainer(player: player)
+            }
+            if let image = images.subtitles {
+                Image(decorative: image, scale: 1).resizable().allowsHitTesting(false)
+            }
+        }
     }
 }
 
